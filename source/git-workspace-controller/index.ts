@@ -1,11 +1,11 @@
 /** Workspace-scoped Git branch discovery and checkout over Typert Remote. */
 
 import { generateCommitMessage } from './commit-message'
-import type { Context } from '@deepseek-ai/cordis'
+import { Service, type Context } from '@deepseek-ai/cordis'
 import { stripVTControlCharacters } from 'node:util'
 import z from '@deepseek-ai/schemastery'
 import type { SubprocessHandle } from '@deepseek-ai/dsh-subprocess'
-import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { Remote, RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import type { Workspace } from '@deepseek-ai/dsh-workspace'
 import type {
   GenerateCommitMessageRequest,
@@ -67,7 +67,12 @@ interface GitResult {
 }
 
 /** Workspace-scoped Git branch controller. */
-export class GitWorkspaceController extends TypertRemoteService {
+export class GitWorkspaceController extends Service {
+  readonly typertRemote = Object.freeze({
+    service: this,
+    serviceKey: this.name,
+    namespace: 'gitWorkspace',
+  })
   static inject = ['workspaceRegistry', 'subprocess']
   static Config: z<Config> = z.object({
     maxOutputBytes: z.number().step(1).min(4096).max(4 * 1024 * 1024).default(256 * 1024),
@@ -78,7 +83,7 @@ export class GitWorkspaceController extends TypertRemoteService {
 
   /** @param ctx - Host context carrying Workspace and subprocess services. */
   constructor(ctx: Context, private readonly config: Config) {
-    super(ctx, 'gitWorkspaceController', { namespace: 'gitWorkspace' })
+    super(ctx, 'gitWorkspaceController')
   }
 
   /**
