@@ -88,7 +88,9 @@ Only selecting the AI generation icon sends the selected file list and diffs to 
 <a id="compatibility"></a>
 ## Compatibility
 
-The current build targets the client services and icon exports in DeepSeek Harness Desktop `0.2.1-rc.3` and has also been accepted in a compatible DSH environment. AI generation requires the host LLM service and a configured default model. If unavailable, the dialog reports the reason and still allows manual messages. `pnpm run check` checks panel registration, AI interface wiring, and Remote type identifiers; it does not replace startup verification in the actual host or a real model call. This repository does not provide a client UI in a command-line-only headless profile.
+Starting with `v0.2.1`, the Git commit detail and file comparison dialogs support the updated DSH modal layout. The standard dialog fits the available window space, the file tree is capped in narrow windows, and expanded mode stays within the space reserved by the host title bar. The build still uses the `0.2.1-rc.3` Remote protocol dependency. The previous package is available from [v0.2.0](https://github.com/monster-30cl/dsh-git-workspace/releases/tag/v0.2.0).
+
+AI generation requires the host LLM service and a configured default model. If unavailable, the dialog reports the reason and still allows manual messages. `pnpm run check` checks panel registration, AI interface wiring, and Remote type identifiers; it does not replace startup verification in the actual host or a real model call. This repository does not provide a client UI in a command-line-only headless profile.
 
 <a id="develop-and-package"></a>
 ## Develop and package

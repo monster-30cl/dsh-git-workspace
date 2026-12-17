@@ -88,7 +88,9 @@ flowchart LR
 <a id="兼容性"></a>
 ## 兼容性
 
-当前构建面向 DeepSeek Harness Desktop `0.2.1-rc.3` 的客户端服务和图标命名，并已在兼容 DSH 环境中验收。AI 生成依赖宿主的 LLM 服务和默认模型配置；未配置模型时会提示原因，仍可手动填写备注。`pnpm run check` 检查面板注册、AI 接口接线及 Remote 类型标识；这些检查不能替代实际宿主启动和真实模型调用验证。这个仓库不保证命令行纯 headless profile 能显示客户端界面。
+从 `v0.2.1` 起，Git 提交详情和文件对比弹窗兼容新版 DSH 的通用弹窗布局。普通模式按窗口可用空间调整宽高，窄窗口限制文件树宽度，全屏模式在宿主为标题栏留出的空间内展开。构建仍使用 `0.2.1-rc.3` 的 Remote 协议依赖。旧版安装包可在 [v0.2.0](https://github.com/monster-30cl/dsh-git-workspace/releases/tag/v0.2.0) 下载。
+
+AI 生成依赖宿主的 LLM 服务和默认模型配置；未配置模型时会提示原因，仍可手动填写备注。`pnpm run check` 检查面板注册、AI 接口接线及 Remote 类型标识；这些检查不能替代实际宿主启动和真实模型调用验证。这个仓库不保证命令行纯 headless profile 能显示客户端界面。
 
 <a id="开发与打包"></a>
 ## 开发与打包

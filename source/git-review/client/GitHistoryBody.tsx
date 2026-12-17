@@ -876,7 +876,7 @@ export function CommitDetailModal({
     document.body.style.userSelect = 'none'
     const apply = (): void => {
       frame = undefined
-      layout.style.gridTemplateColumns = `${pendingWidth}px 6px minmax(0, 1fr)`
+      layout.style.gridTemplateColumns = `min(${pendingWidth}px, max(45%, 100% - 326px)) 6px minmax(0, 1fr)`
     }
     const move = (moveEvent: MouseEvent): void => {
       pendingWidth = Math.max(180, Math.min(maximum, moveEvent.clientX - rect.left))
@@ -923,7 +923,7 @@ export function CommitDetailModal({
         style={{
           gridTemplateColumns: fullscreen
             ? 'minmax(0, 1fr)'
-            : `${filePaneWidth}px 6px minmax(0, 1fr)`,
+            : `min(${filePaneWidth}px, max(45%, 100% - 326px)) 6px minmax(0, 1fr)`,
         }}
       >
         <aside className={css.fileList} aria-label={t('detail.files')} aria-hidden={fullscreen || undefined}>

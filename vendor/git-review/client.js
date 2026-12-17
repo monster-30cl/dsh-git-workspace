@@ -2522,7 +2522,7 @@ window.__ModuleLoader__.load({
 				document.body.style.userSelect = "none";
 				const apply = () => {
 					frame = void 0;
-					layout.style.gridTemplateColumns = `${pendingWidth}px 6px minmax(0, 1fr)`;
+					layout.style.gridTemplateColumns = `min(${pendingWidth}px, max(45%, 100% - 326px)) 6px minmax(0, 1fr)`;
 				};
 				const move = (moveEvent) => {
 					pendingWidth = Math.max(180, Math.min(maximum, moveEvent.clientX - rect.left));
@@ -2568,7 +2568,7 @@ window.__ModuleLoader__.load({
 				}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 					ref: layoutRef,
 					className: clsx(GitHistoryBody_module_css_default.detailLayout, fullscreen && GitHistoryBody_module_css_default.detailLayoutFullscreen),
-					style: { gridTemplateColumns: fullscreen ? "minmax(0, 1fr)" : `${filePaneWidth}px 6px minmax(0, 1fr)` },
+					style: { gridTemplateColumns: fullscreen ? "minmax(0, 1fr)" : `min(${filePaneWidth}px, max(45%, 100% - 326px)) 6px minmax(0, 1fr)` },
 					children: [
 						/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("aside", {
 							className: GitHistoryBody_module_css_default.fileList,
