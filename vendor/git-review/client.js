@@ -2715,7 +2715,7 @@ window.__ModuleLoader__.load({
 			});
 		}
 		/** The commit history's body: the workspace's commits and the controls over them. */
-		function GitHistoryBody({ useTabInfo, sessionId, useSessions, useWorkspaces, useStore, start, reload, loadMore, readCommitFiles, readCommitDiff, useDiffZoomModifier, t }) {
+		function GitHistoryBody({ useTabInfo, sessionId, useSessions, useWorkspaces, useStore, start, reload, loadMore, readCommitFiles, readCommitDiff, useDiffZoomModifier, t, renderBranchPicker, onBranchChanged }) {
 			const zoomModifier = useDiffZoomModifier((value) => value);
 			const { tab } = useTabInfo();
 			const { signal } = tab;
@@ -2857,13 +2857,26 @@ window.__ModuleLoader__.load({
 						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 							className: GitHistoryBody_module_css_default.header,
 							children: [
-								/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconBranchOutline16, { className: GitHistoryBody_module_css_default.icon }),
-								/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-									className: GitHistoryBody_module_css_default.name,
-									"data-git-branch": state.branch ?? "",
-									title: workspaceTitle || void 0,
-									children: title
-								}),
+								state.repository === true && renderBranchPicker !== void 0 ? renderBranchPicker({
+									workspaceId,
+									branch: state.branch,
+									label: title,
+									onChanged: () => {
+										if (signal.aborted) return;
+										historyScrollRef.current?.scrollTo(0, 0);
+										setSelectedCommit(void 0);
+										notifyGitHistoryRefresh(sessionId);
+										onBranchChanged?.();
+									}
+								}) : [
+									/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconBranchOutline16, { className: GitHistoryBody_module_css_default.icon }, "icon"),
+									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+										className: GitHistoryBody_module_css_default.name,
+										"data-git-branch": state.branch ?? "",
+										title: workspaceTitle || void 0,
+										children: title
+									}, "name")
+								],
 								/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
 									type: "button",
 									className: GitHistoryBody_module_css_default.changesTool,
@@ -3834,7 +3847,7 @@ function StashFileRow({ file }) {
 			] });
 		}
 		/** The code-review region and its independently collapsible Git sections. */
-		function GitChangesBody({ sessionId, useSessions, useWorkspaces, readChanges, commitChanges, commitAndPushChanges, pushChanges, pullChanges, stashChanges, rollbackChanges, readStashFiles, restoreStash, dropStash, readWorkingDiff, readCommitFiles, readCommitDiff, useDiffZoomModifier, t , generateCommitMessage , trackFiles }) {
+		function GitChangesBody({ sessionId, useSessions, useWorkspaces, readChanges, commitChanges, commitAndPushChanges, pushChanges, pullChanges, stashChanges, rollbackChanges, readStashFiles, restoreStash, dropStash, readWorkingDiff, readCommitFiles, readCommitDiff, useDiffZoomModifier, t , generateCommitMessage , trackFiles, branchRevision }) {
 			const zoomModifier = useDiffZoomModifier((value) => value);
 			const visible = useGitChangesVisible(sessionId);
 			const rootRef = (0, react.useRef)(null);
@@ -3876,6 +3889,7 @@ function StashFileRow({ file }) {
 				visible,
 				workspaceId,
 				revision,
+				branchRevision,
 				readChanges
 			]);
 			(0, react.useEffect)(() => () => {
@@ -4303,9 +4317,13 @@ const allSelected = tracked.length > 0 && tracked.every((file) => selected.has(f
 		* @returns the composed page.
 		*/
 		function GitReviewPage(props) {
+			const [branchRevision, setBranchRevision] = (0, react.useState)(0);
 			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 				className: GitReviewPage_module_css_default.page,
-				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(GitHistoryBody, { ...props }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(GitChangesBody, { ...props })]
+				children: [
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)(GitHistoryBody, { ...props, onBranchChanged: () => setBranchRevision(value => value + 1) }),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)(GitChangesBody, { ...props, branchRevision })
+				]
 			});
 		}
 		//#endregion
@@ -4696,7 +4714,7 @@ const allSelected = tracked.length > 0 && tracked.every((file) => selected.has(f
 		* Client plugin body: register the type, its dictionaries, then its page.
 		* @param ctx - client root context carrying the registry, the slots, and the Remote face.
 		*/
-		function apply(ctx) {
+		function apply(ctx, renderBranchPicker) {
 			const t = ctx.locale.bind(NS);
 			ctx.effect(() => ctx.sidebarRightTabs.register(gitHistoryDefinition(t)), "ui-sidebar-git-history: gitHistory type");
 			ctx.effect(() => ctx.locale.register(NS, {
@@ -4801,7 +4819,8 @@ generateCommitMessage: async (workspaceId, signal, paths) => {
 				inject: (sessionId, actions) => ({
 					...historyFace(sessionId, actions),
 					...changesFace,
-					hooks: zoomHooks
+					hooks: zoomHooks,
+					renderBranchPicker
 				})
 			}, GitReviewPage)), "ui-sidebar-git-history: review page body");
 			ctx.slots.inject("settings.general.item", () => ctx.slots.register({

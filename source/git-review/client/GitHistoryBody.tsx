@@ -28,7 +28,7 @@ import type { GitHistoryInjected } from './face.ts'
 import { matchesDiffZoomModifier, type DiffZoomModifier } from '../diff-zoom-settings.ts'
 import type { DiffZoomPreferenceInjected } from './diff-zoom-preference.ts'
 import type { ReadGitWorkingDiff } from './changes.ts'
-import { setGitChangesVisible, subscribeGitHistoryRefresh, useGitChangesVisible } from './changes-visibility.ts'
+import { notifyGitHistoryRefresh, setGitChangesVisible, subscribeGitHistoryRefresh, useGitChangesVisible } from './changes-visibility.ts'
 import type {} from './locales.ts'
 import type { GitHistoryFilter, GitTabState, createGitHistoryStore } from './store.ts'
 import css from './GitHistoryBody.module.css'
@@ -43,6 +43,14 @@ export type GitHistoryBodyProps =
   & GitHistoryInjected
   & InjectFace<DiffZoomPreferenceInjected>
   & PropsLocale<'sidebarGitHistory'>
+  & { renderBranchPicker?: BranchPickerRenderer; onBranchChanged?: () => void }
+
+export type BranchPickerRenderer = (props: {
+  workspaceId: WorkspaceId
+  branch?: string
+  label: string
+  onChanged: () => void
+}) => ReactNode
 
 /**
  * Say why the history could not be read, in terms of the read.
@@ -1037,7 +1045,7 @@ export function WorkingTreeDiffModal({ file, workspaceId, readWorkingDiff, zoomM
 /** The commit history's body: the workspace's commits and the controls over them. */
 export function GitHistoryBody({
   useTabInfo, sessionId, useSessions, useWorkspaces, useStore, start, reload, loadMore,
-  readCommitFiles, readCommitDiff, useDiffZoomModifier, t,
+  readCommitFiles, readCommitDiff, useDiffZoomModifier, t, renderBranchPicker, onBranchChanged,
 }: GitHistoryBodyProps): ReactNode {
   const zoomModifier = useDiffZoomModifier(value => value)
   const { tab } = useTabInfo()
@@ -1158,8 +1166,23 @@ export function GitHistoryBody({
     <div className={css.root} data-git-state="list" data-git-workspace={workspaceId}>
       <div className={css.chrome}>
         <div className={css.header}>
-          <IconBranchOutline16 className={css.icon} />
-          <span className={css.name} data-git-branch={state.branch ?? ''} title={workspaceTitle || undefined}>{title}</span>
+          {state.repository === true && renderBranchPicker !== undefined ? renderBranchPicker({
+            workspaceId,
+            branch: state.branch,
+            label: title,
+            onChanged: () => {
+              if (signal.aborted) return
+              historyScrollRef.current?.scrollTo(0, 0)
+              setSelectedCommit(undefined)
+              notifyGitHistoryRefresh(sessionId)
+              onBranchChanged?.()
+            },
+          }) : (
+            <>
+              <IconBranchOutline16 className={css.icon} />
+              <span className={css.name} data-git-branch={state.branch ?? ''} title={workspaceTitle || undefined}>{title}</span>
+            </>
+          )}
           <button
             type="button"
             className={css.changesTool}

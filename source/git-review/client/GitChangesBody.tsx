@@ -593,9 +593,9 @@ function GitActionControls({
 /** The code-review region and its independently collapsible Git sections. */
 export function GitChangesBody({
   sessionId, useSessions, useWorkspaces, readChanges, trackFiles, generateCommitMessage, commitChanges, commitAndPushChanges, pushChanges, pullChanges, stashChanges,
-  rollbackChanges,
+  rollbackChanges, branchRevision,
   readStashFiles, restoreStash, dropStash, readWorkingDiff, readCommitFiles, readCommitDiff, useDiffZoomModifier, t,
-}: GitChangesBodyProps): ReactNode {
+}: GitChangesBodyProps & { branchRevision?: number }): ReactNode {
   const zoomModifier = useDiffZoomModifier(value => value)
   const visible = useGitChangesVisible(sessionId)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -635,7 +635,7 @@ export function GitChangesBody({
       alive = false
       controller.abort()
     }
-  }, [visible, workspaceId, revision, readChanges])
+  }, [visible, workspaceId, revision, branchRevision, readChanges])
   useEffect(() => () => { stopResizeRef.current?.() }, [])
 
   if (!visible) return null

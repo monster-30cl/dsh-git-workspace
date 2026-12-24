@@ -43,7 +43,7 @@ function describeException(error) {
  * @param workspaceId - the workspace to read, or undefined before any is known.
  * @returns the last list, the pending error, the busy flag, and the readers.
  */
-function useBranches(git, workspaceId) {
+function useBranches(git, workspaceId, autoRead = true) {
   const [rows, setRows] = React.useState(null)
   const [error, setError] = React.useState(null)
   const [busy, setBusy] = React.useState(false)
@@ -77,16 +77,19 @@ function useBranches(git, workspaceId) {
   const run = React.useCallback(async (action) => {
     setBusy(true)
     try {
-      apply(await action())
+      const result = await action()
+      apply(result)
+      return result.ok
     } catch (failure) {
       setError(describeException(failure))
       setBusy(false)
+      return false
     }
   }, [apply])
 
   React.useEffect(() => {
-    void refresh()
-  }, [refresh])
+    if (autoRead) void refresh()
+  }, [autoRead, refresh])
 
   return { rows, error, busy, refresh, run }
 }
@@ -115,36 +118,37 @@ function confirmed(message) {
 function BranchChip({ sessionId, useWorkspaces, git, openPanel }) {
   const workspaces = useWorkspaces((state) => state.items) || []
   const workspaceId = boundWorkspaceId(workspaces, sessionId)
-  const { rows, error, busy, run } = useBranches(git, workspaceId)
+  return h(BranchMenu, { key: workspaceId, workspaceId, git, openPanel })
+}
+
+/** The review header and session header share the same branch picker. */
+function BranchMenu({ workspaceId, git, openPanel, label, branch, onChanged }) {
+  const inReview = label !== undefined
+  const { rows, error, busy, refresh, run } = useBranches(git, workspaceId, !inReview)
   const [open, setOpen] = React.useState(false)
 
-  if (rows === null || rows.repository !== true) {
+  if (!inReview && rows?.repository !== true) {
     return error === null ? null : h('span', { style: { fontSize: 12, opacity: 0.7 } }, error)
   }
 
-  const current = rows.current
-  const switchTo = (branch) => {
-    if (!confirmed(`切换共享工作区到分支 ${branch}？`)) return
-    void run(() => git.checkout(workspaceId, branch))
-  }
-  const switchRemote = (branch) => {
-    if (!confirmed(`创建并切换到远程分支 ${branch}？`)) return
-    void run(() => git.checkoutRemote(workspaceId, branch))
-  }
-
-  const items = [{ type: 'label', id: 'local-label', text: '本地分支' }]
-  for (const branch of rows.localBranches) {
+  const current = rows?.repository === true ? rows.current : null
+  const localBranches = rows?.repository === true ? rows.localBranches : []
+  const remoteBranches = rows?.repository === true ? rows.remoteBranches : []
+  const items = rows?.repository === true
+    ? [{ type: 'label', id: 'local-label', text: '本地分支' }]
+    : [{ type: 'label', id: 'branch-status', text: error ?? (busy ? '正在加载分支…' : '没有可用分支') }]
+  for (const branch of localBranches) {
     items.push({ id: `local:${branch}`, label: branch, disabled: branch === current })
   }
-  if (rows.remoteBranches.length > 0) {
+  if (remoteBranches.length > 0) {
     items.push({ type: 'separator', id: 'remote-separator' })
     items.push({ type: 'label', id: 'remote-label', text: '远程分支' })
-    for (const branch of rows.remoteBranches) {
+    for (const branch of remoteBranches) {
       items.push({ id: `remote:${branch}`, label: branch })
     }
   }
 
-  const onSelect = (id) => {
+  const onSelect = async (id) => {
     setOpen(false)
     if (id === 'open-panel') {
       openPanel()
@@ -153,18 +157,25 @@ function BranchChip({ sessionId, useWorkspaces, git, openPanel }) {
     const separator = id.indexOf(':')
     const kind = id.slice(0, separator)
     const branch = id.slice(separator + 1)
-    if (kind === 'local') switchTo(branch)
-    if (kind === 'remote') switchRemote(branch)
+    if (busy || workspaceId === undefined) return
+    if (kind === 'local' && localBranches.includes(branch) && branch !== current
+      && confirmed(`切换共享工作区到分支 ${branch}？`)) {
+      if (await run(() => git.checkout(workspaceId, branch))) onChanged?.()
+    } else if (kind === 'remote' && remoteBranches.includes(branch)
+      && confirmed(`创建并切换到远程分支 ${branch}？`)) {
+      if (await run(() => git.checkoutRemote(workspaceId, branch))) onChanged?.()
+    }
   }
 
-  return h(Menu, {
+  const triggerLabel = label ?? (current == null ? 'Detached HEAD' : current)
+  const menu = h(Menu, {
     open,
     onClose: () => setOpen(false),
     onSelect,
     items,
     footer: [{ id: 'open-panel', label: '在右侧栏打开分支面板' }],
-    selectedId: current === null ? undefined : `local:${current}`,
-    align: 'end',
+    selectedId: current == null ? undefined : `local:${current}`,
+    align: inReview ? 'start' : 'end',
     side: 'bottom',
     portal: true,
     dense: true,
@@ -176,18 +187,28 @@ function BranchChip({ sessionId, useWorkspaces, git, openPanel }) {
         icon: h(IconBranchOutlineRegular, { size: 16 }),
         'aria-haspopup': 'menu',
         'aria-expanded': open,
-        disabled: busy,
-        onClick: () => setOpen((value) => !value),
-        title: error === null ? '切换 Git 分支' : error,
+        disabled: busy && !open,
+        style: inReview ? { maxWidth: '100%', minWidth: 0 } : undefined,
+        'data-git-review-branch-picker': inReview || undefined,
+        'data-git-branch': inReview ? branch ?? '' : undefined,
+        onClick: () => {
+          if (!open) void refresh()
+          setOpen(!open)
+        },
+        title: error ?? (inReview ? triggerLabel : '切换 Git 分支'),
       },
       h(
         'span',
-        { style: { maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
-        current === null ? 'Detached HEAD' : current,
+        { style: { minWidth: 0, maxWidth: inReview ? 320 : 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+        triggerLabel,
       ),
       h(IconChevronDownOutlineRegular, { size: 14 }),
     ),
   })
+  return inReview ? h('div', { style: { minWidth: 0 } },
+    menu,
+    error === null ? null : h('div', { role: 'alert', style: { color: 'var(--dsw-alias-label-danger)', fontSize: 12, overflowWrap: 'anywhere' } }, error),
+  ) : menu
 }
 
 /**
@@ -425,7 +446,6 @@ export function apply(ctx) {
     },
   }), 'git.workspace.branches.open: shortcut')
 
-  ctx.inject(GitReview.inject, (reviewCtx) => { reviewCtx.plugin(GitReview) })
   let branchCtx
   ctx.inject(['remote.gitWorkspace'], remoteCtx => {
     remoteCtx.effect(() => {
@@ -470,6 +490,13 @@ export function apply(ctx) {
     checkoutRemote: (workspaceId, branch) => invoke('checkoutRemote', { workspaceId, branch }),
     create: (workspaceId, branch) => invoke('create', { workspaceId, branch }),
   }
+  const openBranchPanel = () => ctx.sidebarRight.openTab(BRANCHES_KIND)
+  const renderBranchPicker = (props) => h(BranchMenu, {
+    ...props, key: props.workspaceId, git, openPanel: openBranchPanel,
+  })
+  ctx.inject(GitReview.inject, reviewCtx => {
+    reviewCtx.plugin({ ...GitReview, apply: ctx => GitReview.apply(ctx, renderBranchPicker) })
+  })
 
   ctx.effect(() => ctx.sidebarRightTabs.register({
     id: BRANCHES_ID,
@@ -488,7 +515,7 @@ export function apply(ctx) {
       name: 'conversation.session.header.utilities',
       id: 'git-branch-chip',
       order: 20,
-      inject: () => ({ git, openPanel: () => ctx.sidebarRight.openTab(BRANCHES_KIND) }),
+      inject: () => ({ git, openPanel: openBranchPanel }),
     },
     BranchChip,
   ))

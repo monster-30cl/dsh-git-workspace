@@ -3061,7 +3061,7 @@ return module.exports.HistoryDatePicker; })(require);
 			});
 		}
 		/** The commit history's body: the workspace's commits and the controls over them. */
-		function GitHistoryBody({ useTabInfo, sessionId, useSessions, useWorkspaces, useStore, start, reload, loadMore, readCommitFiles, readCommitDiff, useDiffZoomModifier, t }) {
+		function GitHistoryBody({ useTabInfo, sessionId, useSessions, useWorkspaces, useStore, start, reload, loadMore, readCommitFiles, readCommitDiff, useDiffZoomModifier, t, renderBranchPicker, onBranchChanged }) {
 			const zoomModifier = useDiffZoomModifier((value) => value);
 			const { tab } = useTabInfo();
 			const { signal } = tab;
@@ -3203,13 +3203,26 @@ return module.exports.HistoryDatePicker; })(require);
 						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 							className: GitHistoryBody_module_css_default.header,
 							children: [
-								/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconBranchOutlineRegular, { className: GitHistoryBody_module_css_default.icon }),
-								/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-									className: GitHistoryBody_module_css_default.name,
-									"data-git-branch": state.branch ?? "",
-									title: workspaceTitle || void 0,
-									children: title
-								}),
+								state.repository === true && renderBranchPicker !== void 0 ? renderBranchPicker({
+									workspaceId,
+									branch: state.branch,
+									label: title,
+									onChanged: () => {
+										if (signal.aborted) return;
+										historyScrollRef.current?.scrollTo(0, 0);
+										setSelectedCommit(void 0);
+										notifyGitHistoryRefresh(sessionId);
+										onBranchChanged?.();
+									}
+								}) : [
+									/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconBranchOutlineRegular, { className: GitHistoryBody_module_css_default.icon }, "icon"),
+									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+										className: GitHistoryBody_module_css_default.name,
+										"data-git-branch": state.branch ?? "",
+										title: workspaceTitle || void 0,
+										children: title
+									}, "name")
+								],
 								/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
 									type: "button",
 									className: GitHistoryBody_module_css_default.changesTool,
@@ -4180,7 +4193,7 @@ function StashFileRow({ file }) {
 			] });
 		}
 		/** The code-review region and its independently collapsible Git sections. */
-		function GitChangesBody({ sessionId, useSessions, useWorkspaces, readChanges, commitChanges, commitAndPushChanges, pushChanges, pullChanges, stashChanges, rollbackChanges, readStashFiles, restoreStash, dropStash, readWorkingDiff, readCommitFiles, readCommitDiff, useDiffZoomModifier, t , generateCommitMessage , trackFiles }) {
+		function GitChangesBody({ sessionId, useSessions, useWorkspaces, readChanges, commitChanges, commitAndPushChanges, pushChanges, pullChanges, stashChanges, rollbackChanges, readStashFiles, restoreStash, dropStash, readWorkingDiff, readCommitFiles, readCommitDiff, useDiffZoomModifier, t , generateCommitMessage , trackFiles, branchRevision }) {
 			const zoomModifier = useDiffZoomModifier((value) => value);
 			const visible = useGitChangesVisible(sessionId);
 			const rootRef = (0, react.useRef)(null);
@@ -4222,6 +4235,7 @@ function StashFileRow({ file }) {
 				visible,
 				workspaceId,
 				revision,
+				branchRevision,
 				readChanges
 			]);
 			(0, react.useEffect)(() => () => {
@@ -4649,9 +4663,13 @@ const allSelected = tracked.length > 0 && tracked.every((file) => selected.has(f
 		* @returns the composed page.
 		*/
 		function GitReviewPage(props) {
+			const [branchRevision, setBranchRevision] = (0, react.useState)(0);
 			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 				className: GitReviewPage_module_css_default.page,
-				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(GitHistoryBody, { ...props }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(GitChangesBody, { ...props })]
+				children: [
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)(GitHistoryBody, { ...props, onBranchChanged: () => setBranchRevision(value => value + 1) }),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)(GitChangesBody, { ...props, branchRevision })
+				]
 			});
 		}
 		//#endregion
@@ -5042,7 +5060,7 @@ const allSelected = tracked.length > 0 && tracked.every((file) => selected.has(f
 		* Client plugin body: register the type, its dictionaries, then its page.
 		* @param ctx - client root context carrying the registry, the slots, and the Remote face.
 		*/
-		function apply(ctx) {
+		function apply(ctx, renderBranchPicker) {
 			const t = ctx.locale.bind(NS);
 			ctx.effect(() => ctx.sidebarRightTabs.register(gitHistoryDefinition(t)), "ui-sidebar-git-history: gitHistory type");
 			ctx.effect(() => ctx.locale.register(NS, {
@@ -5147,7 +5165,8 @@ generateCommitMessage: async (workspaceId, signal, paths) => {
 				inject: (sessionId, actions) => ({
 					...historyFace(sessionId, actions),
 					...changesFace,
-					hooks: zoomHooks
+					hooks: zoomHooks,
+					renderBranchPicker
 				})
 			}, GitReviewPage)), "ui-sidebar-git-history: review page body");
 			ctx.slots.inject("settings.general.item", () => ctx.slots.register({
@@ -26191,7 +26210,7 @@ function describeError(result) {
 function describeException(error62) {
   return error62 instanceof Error ? error62.message : String(error62);
 }
-function useBranches(git, workspaceId) {
+function useBranches(git, workspaceId, autoRead = true) {
   const [rows, setRows] = import_react.default.useState(null);
   const [error62, setError] = import_react.default.useState(null);
   const [busy, setBusy] = import_react.default.useState(false);
@@ -26222,15 +26241,18 @@ function useBranches(git, workspaceId) {
   const run = import_react.default.useCallback(async (action) => {
     setBusy(true);
     try {
-      apply2(await action());
+      const result = await action();
+      apply2(result);
+      return result.ok;
     } catch (failure2) {
       setError(describeException(failure2));
       setBusy(false);
+      return false;
     }
   }, [apply2]);
   import_react.default.useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    if (autoRead) void refresh();
+  }, [autoRead, refresh]);
   return { rows, error: error62, busy, refresh, run };
 }
 function boundWorkspaceId(workspaces, sessionId) {
@@ -26243,32 +26265,30 @@ function confirmed(message) {
 function BranchChip({ sessionId, useWorkspaces, git, openPanel }) {
   const workspaces = useWorkspaces((state) => state.items) || [];
   const workspaceId = boundWorkspaceId(workspaces, sessionId);
-  const { rows, error: error62, busy, run } = useBranches(git, workspaceId);
+  return h(BranchMenu, { key: workspaceId, workspaceId, git, openPanel });
+}
+function BranchMenu({ workspaceId, git, openPanel, label, branch, onChanged }) {
+  const inReview = label !== void 0;
+  const { rows, error: error62, busy, refresh, run } = useBranches(git, workspaceId, !inReview);
   const [open2, setOpen] = import_react.default.useState(false);
-  if (rows === null || rows.repository !== true) {
+  if (!inReview && rows?.repository !== true) {
     return error62 === null ? null : h("span", { style: { fontSize: 12, opacity: 0.7 } }, error62);
   }
-  const current = rows.current;
-  const switchTo = (branch) => {
-    if (!confirmed(`\u5207\u6362\u5171\u4EAB\u5DE5\u4F5C\u533A\u5230\u5206\u652F ${branch}\uFF1F`)) return;
-    void run(() => git.checkout(workspaceId, branch));
-  };
-  const switchRemote = (branch) => {
-    if (!confirmed(`\u521B\u5EFA\u5E76\u5207\u6362\u5230\u8FDC\u7A0B\u5206\u652F ${branch}\uFF1F`)) return;
-    void run(() => git.checkoutRemote(workspaceId, branch));
-  };
-  const items = [{ type: "label", id: "local-label", text: "\u672C\u5730\u5206\u652F" }];
-  for (const branch of rows.localBranches) {
-    items.push({ id: `local:${branch}`, label: branch, disabled: branch === current });
+  const current = rows?.repository === true ? rows.current : null;
+  const localBranches = rows?.repository === true ? rows.localBranches : [];
+  const remoteBranches = rows?.repository === true ? rows.remoteBranches : [];
+  const items = rows?.repository === true ? [{ type: "label", id: "local-label", text: "\u672C\u5730\u5206\u652F" }] : [{ type: "label", id: "branch-status", text: error62 ?? (busy ? "\u6B63\u5728\u52A0\u8F7D\u5206\u652F\u2026" : "\u6CA1\u6709\u53EF\u7528\u5206\u652F") }];
+  for (const branch2 of localBranches) {
+    items.push({ id: `local:${branch2}`, label: branch2, disabled: branch2 === current });
   }
-  if (rows.remoteBranches.length > 0) {
+  if (remoteBranches.length > 0) {
     items.push({ type: "separator", id: "remote-separator" });
     items.push({ type: "label", id: "remote-label", text: "\u8FDC\u7A0B\u5206\u652F" });
-    for (const branch of rows.remoteBranches) {
-      items.push({ id: `remote:${branch}`, label: branch });
+    for (const branch2 of remoteBranches) {
+      items.push({ id: `remote:${branch2}`, label: branch2 });
     }
   }
-  const onSelect = (id) => {
+  const onSelect = async (id) => {
     setOpen(false);
     if (id === "open-panel") {
       openPanel();
@@ -26276,18 +26296,23 @@ function BranchChip({ sessionId, useWorkspaces, git, openPanel }) {
     }
     const separator = id.indexOf(":");
     const kind = id.slice(0, separator);
-    const branch = id.slice(separator + 1);
-    if (kind === "local") switchTo(branch);
-    if (kind === "remote") switchRemote(branch);
+    const branch2 = id.slice(separator + 1);
+    if (busy || workspaceId === void 0) return;
+    if (kind === "local" && localBranches.includes(branch2) && branch2 !== current && confirmed(`\u5207\u6362\u5171\u4EAB\u5DE5\u4F5C\u533A\u5230\u5206\u652F ${branch2}\uFF1F`)) {
+      if (await run(() => git.checkout(workspaceId, branch2))) onChanged?.();
+    } else if (kind === "remote" && remoteBranches.includes(branch2) && confirmed(`\u521B\u5EFA\u5E76\u5207\u6362\u5230\u8FDC\u7A0B\u5206\u652F ${branch2}\uFF1F`)) {
+      if (await run(() => git.checkoutRemote(workspaceId, branch2))) onChanged?.();
+    }
   };
-  return h(import_dsh_client_ui_primitives.Menu, {
+  const triggerLabel = label ?? (current == null ? "Detached HEAD" : current);
+  const menu = h(import_dsh_client_ui_primitives.Menu, {
     open: open2,
     onClose: () => setOpen(false),
     onSelect,
     items,
     footer: [{ id: "open-panel", label: "\u5728\u53F3\u4FA7\u680F\u6253\u5F00\u5206\u652F\u9762\u677F" }],
-    selectedId: current === null ? void 0 : `local:${current}`,
-    align: "end",
+    selectedId: current == null ? void 0 : `local:${current}`,
+    align: inReview ? "start" : "end",
     side: "bottom",
     portal: true,
     dense: true,
@@ -26299,18 +26324,30 @@ function BranchChip({ sessionId, useWorkspaces, git, openPanel }) {
         icon: h(import_dsh_client_ui_primitives.IconBranchOutlineRegular, { size: 16 }),
         "aria-haspopup": "menu",
         "aria-expanded": open2,
-        disabled: busy,
-        onClick: () => setOpen((value) => !value),
-        title: error62 === null ? "\u5207\u6362 Git \u5206\u652F" : error62
+        disabled: busy && !open2,
+        style: inReview ? { maxWidth: "100%", minWidth: 0 } : void 0,
+        "data-git-review-branch-picker": inReview || void 0,
+        "data-git-branch": inReview ? branch ?? "" : void 0,
+        onClick: () => {
+          if (!open2) void refresh();
+          setOpen(!open2);
+        },
+        title: error62 ?? (inReview ? triggerLabel : "\u5207\u6362 Git \u5206\u652F")
       },
       h(
         "span",
-        { style: { maxWidth: 160, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } },
-        current === null ? "Detached HEAD" : current
+        { style: { minWidth: 0, maxWidth: inReview ? 320 : 160, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } },
+        triggerLabel
       ),
       h(import_dsh_client_ui_primitives.IconChevronDownOutlineRegular, { size: 14 })
     )
   });
+  return inReview ? h(
+    "div",
+    { style: { minWidth: 0 } },
+    menu,
+    error62 === null ? null : h("div", { role: "alert", style: { color: "var(--dsw-alias-label-danger)", fontSize: 12, overflowWrap: "anywhere" } }, error62)
+  ) : menu;
 }
 function WorkspacePicker({ workspaces, selected, disabled, onPick }) {
   const [open2, setOpen] = import_react.default.useState(false);
@@ -26540,9 +26577,6 @@ function apply(ctx) {
       } };
     }
   }), "git.workspace.branches.open: shortcut");
-  ctx.inject(GitReview.inject, (reviewCtx) => {
-    reviewCtx.plugin(GitReview);
-  });
   let branchCtx;
   ctx.inject(["remote.gitWorkspace"], (remoteCtx) => {
     remoteCtx.effect(() => {
@@ -26589,6 +26623,16 @@ function apply(ctx) {
     checkoutRemote: (workspaceId, branch) => invoke("checkoutRemote", { workspaceId, branch }),
     create: (workspaceId, branch) => invoke("create", { workspaceId, branch })
   };
+  const openBranchPanel = () => ctx.sidebarRight.openTab(BRANCHES_KIND);
+  const renderBranchPicker = (props) => h(BranchMenu, {
+    ...props,
+    key: props.workspaceId,
+    git,
+    openPanel: openBranchPanel
+  });
+  ctx.inject(GitReview.inject, (reviewCtx) => {
+    reviewCtx.plugin({ ...GitReview, apply: (ctx2) => GitReview.apply(ctx2, renderBranchPicker) });
+  });
   ctx.effect(() => ctx.sidebarRightTabs.register({
     id: BRANCHES_ID,
     kind: BRANCHES_KIND,
@@ -26604,7 +26648,7 @@ function apply(ctx) {
       name: "conversation.session.header.utilities",
       id: "git-branch-chip",
       order: 20,
-      inject: () => ({ git, openPanel: () => ctx.sidebarRight.openTab(BRANCHES_KIND) })
+      inject: () => ({ git, openPanel: openBranchPanel })
     },
     BranchChip
   ));
