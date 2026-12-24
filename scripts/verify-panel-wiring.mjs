@@ -38,13 +38,14 @@ await import(pathToFileURL(panelPath).href)
 if (registration === undefined) throw new Error('bundle did not register a factory')
 
 const stub = (exportNames) => Object.fromEntries(exportNames.map((name) => [name, () => null]))
+const queuedHookValues = []
 const reactStub = new Proxy({}, {
   get: (_target, key) => {
     if (key === 'memo') return (component) => component
     if (key === 'forwardRef') return () => function Forwarded() { return null }
     if (key === 'createContext') return (value) => ({ Provider: () => null, Consumer: () => null, _currentValue: value })
-    if (key === 'createElement') return () => null
-    if (key === 'useState') return (initial) => [initial, () => {}]
+    if (key === 'createElement') return (type, props, ...children) => ({ type, props, children })
+    if (key === 'useState') return (initial) => [queuedHookValues.length ? queuedHookValues.shift() : initial, () => {}]
     if (key === 'useReducer') return (reducer, initial) => [initial, () => {}]
     if (key === 'useCallback') return (fn) => fn
     if (key === 'useRef') return (initial) => ({ current: initial })
@@ -248,4 +249,36 @@ injectBranchRemote()
 finishRemoteMount(() => {})
 assert.equal(await pendingBranches, fetched)
 assert.deepEqual(fetchRequest, { workspaceId: 'selected-workspace' })
-console.log('PANEL CHECK OK (including AI message and remote branch sync wiring)')
+
+const checkoutRequests = []
+let changed = 0
+const branchPicker = aiFace.renderBranchPicker({
+  workspaceId: 'review-workspace', label: 'Branch: main', branch: 'main', onChanged: () => { changed++ },
+})
+queuedHookValues.push({
+  repository: true, current: 'main', localBranches: ['main', 'dev'], remoteBranches: ['origin/feature'],
+})
+const menu = branchPicker.type(branchPicker.props).children[0].props
+assert.equal(menu.items.find(item => item.id === 'local:main').disabled, true)
+assert.equal(menu.items.find(item => item.id === 'remote:origin/feature').label, 'origin/feature')
+gitRemote.checkout = async request => {
+  checkoutRequests.push(request)
+  return { ok: true, value: { repository: true, current: request.branch } }
+}
+gitRemote.checkoutRemote = async request => {
+  checkoutRequests.push(request)
+  return { ok: false, error: { message: 'Switch blocked' } }
+}
+window.confirm = () => false
+await menu.onSelect('local:dev')
+assert.deepEqual(checkoutRequests, [])
+window.confirm = () => true
+await menu.onSelect('local:main')
+await menu.onSelect('local:dev')
+await menu.onSelect('remote:origin/feature')
+assert.deepEqual(checkoutRequests, [
+  { workspaceId: 'review-workspace', branch: 'dev' },
+  { workspaceId: 'review-workspace', branch: 'origin/feature' },
+])
+assert.equal(changed, 1, 'only a successful switch refreshes the review')
+console.log('PANEL CHECK OK (including AI message, remote branch sync and review branch picker)')
