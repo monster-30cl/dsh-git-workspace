@@ -37,8 +37,12 @@ flowchart LR
 ## Install
 
 1. Open [GitHub Releases](https://github.com/monster-30cl/dsh-git-workspace/releases) and download `monster-30cl-dsh-git-workspace-*.tgz` from **Assets**.
-2. Open **Desktop Plugins…** from the DSH desktop menu and install the package using its absolute path.
+2. In DSH Desktop, open **Plugins → Add plugin**, paste the package's absolute path into the top field, and select **Install**. The registry control on the right selects an npm mirror.
 3. Enable **Git Workspace** and restart DSH. Open a Git workspace and select **Review** on the right sidebar start page.
+
+![DSH Add plugin dialog with the package's absolute path in the top field](docs/images/install-plugin.png)
+
+Replace the example path shown in the image with the actual location of your downloaded package.
 
 To try the latest changes, [build the package](#develop-and-package) and follow the same steps from step 2. Electron manages the desktop profile, so install through the desktop menu.
 

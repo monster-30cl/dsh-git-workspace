@@ -24,6 +24,7 @@
     "packages/panel/package.json",
     "README.md",
     "README_EN.md",
+    "docs/images/install-plugin.png",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md"
   ],

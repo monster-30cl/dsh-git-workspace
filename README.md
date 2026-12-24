@@ -37,8 +37,12 @@ flowchart LR
 ## 安装
 
 1. 打开 [GitHub Releases](https://github.com/monster-30cl/dsh-git-workspace/releases)，在 **Assets** 下下载 `monster-30cl-dsh-git-workspace-*.tgz`。
-2. 打开 DSH 桌面菜单中的“桌面插件…”，输入下载包的绝对路径并安装。
+2. 在 DSH 桌面端打开 **插件 → 添加插件**，在上方输入框粘贴下载包的完整路径，再点击 **安装**。右侧的 **安装源** 用于选择 npm 镜像。
 3. 启用“Git 工作区”并重启 DSH。打开一个 Git 工作区，在右侧栏开始页选择 **审查**。
+
+![DSH 添加插件窗口，安装包完整路径填在上方输入框](docs/images/install-plugin.png)
+
+请将图中的示例路径替换为安装包在你电脑上的实际路径。
 
 使用主分支的最新改动时，可按[开发与打包](#开发与打包)生成安装包，再从第 2 步安装。桌面 profile 由 Electron 管理，请通过桌面菜单安装。
 
