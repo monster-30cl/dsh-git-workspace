@@ -132,17 +132,29 @@ const reviewCtx = {
 }
 
 const shortcutCommands = []
+let finishRemoteMount
+const remoteMount = new Promise(resolve => { finishRemoteMount = resolve })
+let injectBranchRemote
 const ctx = {
   locale: { bind: () => key => key, register: () => () => {} },
   shortcuts: { register: command => { shortcutCommands.push(command); return () => {} } },
   inject: (services, callback) => {
     injectedServices.push(...services)
+    if (services.length === 1 && services[0] === 'remote.gitWorkspace') {
+      injectBranchRemote = () => callback({
+        remote: { gitWorkspace: gitRemote },
+        effect: (factory) => { effects.push(factory()) },
+      })
+      return
+    }
     callback({ plugin: (plugin) => { plugin.apply(reviewCtx) } })
   },
   effect: (factory) => { effects.push(factory()) },
-  get: (name) => (name === 'remote.gitWorkspace' ? gitRemote : undefined),
   logger: { warn: (error) => console.log('warn:', error && error.message) },
-  remote: { $mount: async () => () => {} },
+  remote: {
+    $mount: () => remoteMount,
+    get gitWorkspace() { throw new Error('cannot get property "remote.gitWorkspace" without inject') },
+  },
   sidebarRightTabs: { register: (definition) => { tabTypes.push(definition); return () => {} } },
   sidebarRight: { openTab: (kind) => { openedTabs.push(kind) } },
   slots: {
@@ -228,6 +240,12 @@ await assert.rejects(aiFace.generateCommitMessage('workspace', aiSignal, ['selec
 let fetchRequest
 const fetched = { ok: true, value: { repository: true, localBranches: ['main'], remoteBranches: ['origin/main'] } }
 gitRemote.fetchBranches = async (request) => { fetchRequest = request; return fetched }
-assert.equal(await pageInjected.git.fetchBranches('selected-workspace'), fetched)
+const pendingBranches = pageInjected.git.fetchBranches('selected-workspace')
+await Promise.resolve()
+assert.equal(fetchRequest, undefined, 'branch calls must wait for the remote mount')
+assert.equal(typeof injectBranchRemote, 'function', 'branch service must be declared as an injected dependency')
+injectBranchRemote()
+finishRemoteMount(() => {})
+assert.equal(await pendingBranches, fetched)
 assert.deepEqual(fetchRequest, { workspaceId: 'selected-workspace' })
 console.log('PANEL CHECK OK (including AI message and remote branch sync wiring)')

@@ -33,6 +33,10 @@ function describeError(result) {
   return 'Git request failed'
 }
 
+function describeException(error) {
+  return error instanceof Error ? error.message : String(error)
+}
+
 /**
  * Read and mutate one workspace's branches, keeping the last answer in local state.
  * @param git - injected Git Workspace operations.
@@ -65,7 +69,7 @@ function useBranches(git, workspaceId) {
     try {
       apply(await git.list(workspaceId))
     } catch (failure) {
-      setError(String((failure && failure.stack) || failure))
+      setError(describeException(failure))
       setBusy(false)
     }
   }, [apply, git, workspaceId])
@@ -75,7 +79,7 @@ function useBranches(git, workspaceId) {
     try {
       apply(await action())
     } catch (failure) {
-      setError(String((failure && failure.stack) || failure))
+      setError(describeException(failure))
       setBusy(false)
     }
   }, [apply])
@@ -422,27 +426,49 @@ export function apply(ctx) {
   }), 'git.workspace.branches.open: shortcut')
 
   ctx.inject(GitReview.inject, (reviewCtx) => { reviewCtx.plugin(GitReview) })
-  ctx.effect(() => {
-    let closed = false
-    let unmount
-    void ctx.remote.$mount(GIT_REMOTE).then(dispose => {
-      if (closed) { dispose(); return }
+  let branchCtx
+  ctx.inject(['remote.gitWorkspace'], remoteCtx => {
+    remoteCtx.effect(() => {
+      branchCtx = remoteCtx
+      return () => { if (branchCtx === remoteCtx) branchCtx = undefined }
+    }, 'git-panel: branch service')
+  })
+  let closed = false
+  let unmount
+  let mountReady
+  const mountRemote = () => mountReady ??= Promise.resolve()
+    .then(() => ctx.remote.$mount(GIT_REMOTE))
+    .then(dispose => {
+      if (closed) return dispose()
       unmount = dispose
-    }).catch(error => { ctx.logger.warn(error) })
-    return () => { closed = true; unmount?.() }
+    })
+  ctx.effect(() => {
+    void mountRemote().catch(error => { ctx.logger.warn(error) })
+    return () => { closed = true; return unmount?.() }
   }, 'git-panel: remote lifetime')
 
-  const namespace = () => {
-    const remote = ctx.get('remote.gitWorkspace')
-    if (remote === undefined) throw new Error('Git Remote is not mounted yet')
-    return remote
+  const invoke = async (method, request) => {
+    let mountFailed = false
+    try {
+      await mountRemote()
+    } catch {
+      mountFailed = true
+    }
+    if (closed) throw new Error('Git 分支面板已关闭。')
+    const remote = branchCtx?.remote.gitWorkspace
+    if (typeof remote?.[method] !== 'function') {
+      throw new Error(mountFailed
+        ? 'Git 分支服务加载失败，请重新加载插件后重试。'
+        : 'Git 分支服务不可用，请重新加载插件后重试。')
+    }
+    return remote[method](request)
   }
   const git = {
-    list: (workspaceId) => namespace().list({ workspaceId }),
-    fetchBranches: (workspaceId) => namespace().fetchBranches({ workspaceId }),
-    checkout: (workspaceId, branch) => namespace().checkout({ workspaceId, branch }),
-    checkoutRemote: (workspaceId, branch) => namespace().checkoutRemote({ workspaceId, branch }),
-    create: (workspaceId, branch) => namespace().create({ workspaceId, branch }),
+    list: (workspaceId) => invoke('list', { workspaceId }),
+    fetchBranches: (workspaceId) => invoke('fetchBranches', { workspaceId }),
+    checkout: (workspaceId, branch) => invoke('checkout', { workspaceId, branch }),
+    checkoutRemote: (workspaceId, branch) => invoke('checkoutRemote', { workspaceId, branch }),
+    create: (workspaceId, branch) => invoke('create', { workspaceId, branch }),
   }
 
   ctx.effect(() => ctx.sidebarRightTabs.register({

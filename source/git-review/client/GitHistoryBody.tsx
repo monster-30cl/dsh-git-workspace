@@ -1052,6 +1052,8 @@ export function GitHistoryBody({
   const [query, setQuery] = useState('')
   const [selectedCommit, setSelectedCommit] = useState<GitWorkspaceCommit | undefined>(undefined)
   const [dateOpen, setDateOpen] = useState(false)
+  const historyScrollRef = useRef<HTMLDivElement>(null)
+  const historyEndRef = useRef<HTMLDivElement>(null)
   const changesVisible = useGitChangesVisible(sessionId)
   useEffect(() => {
     // A bucket gone because the record aborted must not be re-seeded by a
@@ -1074,6 +1076,28 @@ export function GitHistoryBody({
       }
     })
   }, [historyAuthor, historySearch, historySince, historyUntil, reload, sessionId, signal, tab.id, workspaceId])
+
+  useEffect(() => {
+    const root = historyScrollRef.current
+    const end = historyEndRef.current
+    if (root === null || end === null || workspaceId === undefined || signal.aborted
+      || state?.status !== 'ready' || !state.more || state.loadingMore || state.skip === 0) return
+
+    let active = true
+    const observer = new IntersectionObserver(entries => {
+      if (!active || signal.aborted || !entries.some(entry => entry.isIntersecting)) return
+      active = false
+      observer.disconnect()
+      loadMore(tab.id, workspaceId, {
+        search: state.search, author: state.author, since: state.since, until: state.until,
+      }, state.skip, signal)
+    }, { root })
+    observer.observe(end)
+    return () => {
+      active = false
+      observer.disconnect()
+    }
+  }, [loadMore, signal, state, tab.id, workspaceId])
 
   if (workspaceId === undefined) {
     return (
@@ -1217,26 +1241,21 @@ export function GitHistoryBody({
           </div>
         )}
       </div>
-      <div className={css.body}>
+      <div className={css.body} ref={historyScrollRef}>
         {pending && <p className={css.note} data-git-row="loading">{t('loading')}</p>}
         {replacesList && failed !== undefined && <p className={css.error} data-git-row="failed">{failed}</p>}
         {!pending && !replacesList && <HistoryList state={state} onOpen={openCommit} t={t} />}
         {!replacesList && failed !== undefined && state.commits.length > 0
           && <p className={css.error} data-git-row="failed">{failed}</p>}
-        {!pending && state.more && (
-          <button
-            type="button"
-            className={clsx(css.more, state.loadingMore && css.moreBusy)}
-            data-git-more
-            disabled={state.loadingMore}
-            onClick={() => {
-              loadMore(tab.id, workspaceId, {
-                search: state.search, author: state.author, since: state.since, until: state.until,
-              }, state.skip, signal)
-            }}
-          >
-            {state.loadingMore ? t('loadingMore') : t('more')}
-          </button>
+        {state.status === 'ready' && state.more && (
+          <div className={css.more} ref={historyEndRef} data-git-history-end>
+            {state.loadingMore && (
+              <div className={css.moreBusy} role="status">
+                <span aria-hidden="true" />
+                {t('loadingMore')}
+              </div>
+            )}
+          </div>
         )}
       </div>
       <CommitDetailModal
