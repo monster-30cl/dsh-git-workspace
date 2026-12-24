@@ -1,6 +1,6 @@
 {
   "name": "@monster-30cl/dsh-git-workspace",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Git history, review, working-tree actions, and branch switching for DeepSeek Harness desktop workspaces.",
   "license": "MIT",
   "type": "module",
