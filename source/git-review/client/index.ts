@@ -31,6 +31,7 @@ import { DiffZoomShortcutRow, type DiffZoomShortcutRowInjected } from './DiffZoo
 import { DiffZoomPreferenceController } from './diff-zoom-preference.ts'
 import { createCommitReaders, createLog, gitHistoryFace } from './face.ts'
 import { GitReviewPage } from './GitReviewPage.tsx'
+import type { BranchPickerRenderer } from './GitHistoryBody.tsx'
 import { en, zh } from './locales.ts'
 import { createGitHistoryStore } from './store.ts'
 
@@ -59,7 +60,7 @@ export const inject = [
  * Client plugin body: register the type, its dictionaries, then its page.
  * @param ctx - client root context carrying the registry, the slots, and the Remote face.
  */
-export function apply(ctx: ClientContext): void {
+export function apply(ctx: ClientContext, renderBranchPicker?: BranchPickerRenderer): void {
   const t = ctx.locale.bind(NS)
   ctx.effect(() => ctx.sidebarRightTabs.register(gitHistoryDefinition(t)), 'ui-sidebar-git-history: gitHistory type')
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'ui-sidebar-git-history: dictionaries')
@@ -74,6 +75,15 @@ export function apply(ctx: ClientContext): void {
   const commitReaders = createCommitReaders(ctx.remote)
   const changesFace: Omit<GitChangesInjected, 'hooks'> = {
     readChanges,
+    trackFiles: async (workspaceId, signal, paths) => {
+      const result = await ctx.remote.gitWorkspace.trackFiles({ workspaceId, paths }, signal)
+      if (!result.ok) throw new Error(result.error.message)
+    },
+    generateCommitMessage: async (workspaceId, signal, paths) => {
+      const result = await ctx.remote.gitWorkspace.generateCommitMessage({ workspaceId, paths }, signal)
+      if (!result.ok) throw new Error(result.error.message)
+      return result.value.message
+    },
     commitChanges: async (workspaceId, signal, paths, message) => {
       const result = await ctx.remote.gitWorkspace.commit({ workspaceId, message: message ?? '', paths }, signal)
       return result.ok ? undefined : result.error
@@ -129,6 +139,7 @@ export function apply(ctx: ClientContext): void {
         ...historyFace(sessionId, actions),
         ...changesFace,
         hooks: zoomHooks,
+        renderBranchPicker,
       }),
     },
     GitReviewPage,

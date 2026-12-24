@@ -1,6 +1,6 @@
 {
   "name": "@monster-30cl/dsh-git-workspace-controller",
-  "version": "0.1.0",
+  "version": "0.2.2",
   "description": "Workspace-scoped Git inspection and mutations for dsh.",
   "license": "MIT",
   "repository": {
@@ -18,6 +18,7 @@
   },
   "files": ["lib"],
   "dependencies": {
+    "@deepseek-ai/cordis": "4.0.5",
     "@deepseek-ai/dsh-typert-protocol": "0.2.1-rc.3",
     "@deepseek-ai/schemastery": "^3.18.5",
     "zod": "^4.0.0"
