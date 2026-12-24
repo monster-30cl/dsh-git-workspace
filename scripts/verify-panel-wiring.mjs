@@ -39,6 +39,7 @@ if (registration === undefined) throw new Error('bundle did not register a facto
 
 const stub = (exportNames) => Object.fromEntries(exportNames.map((name) => [name, () => null]))
 const queuedHookValues = []
+const queuedHookRefs = []
 const reactStub = new Proxy({}, {
   get: (_target, key) => {
     if (key === 'memo') return (component) => component
@@ -48,7 +49,7 @@ const reactStub = new Proxy({}, {
     if (key === 'useState') return (initial) => [queuedHookValues.length ? queuedHookValues.shift() : initial, () => {}]
     if (key === 'useReducer') return (reducer, initial) => [initial, () => {}]
     if (key === 'useCallback') return (fn) => fn
-    if (key === 'useRef') return (initial) => ({ current: initial })
+    if (key === 'useRef') return (initial) => queuedHookRefs.shift() ?? { current: initial }
     if (key === 'useMemo') return (fn) => (typeof fn === 'function' ? fn() : undefined)
     if (key === 'useSyncExternalStore') return (_subscribe, getSnapshot) => getSnapshot()
     if (key === 'useEffect' || key === 'useLayoutEffect' || key === 'useInsertionEffect' || key === 'useDebugValue') return () => {}
@@ -65,7 +66,7 @@ const panelRequire = (specifier) => {
     return { jsx: () => null, jsxs: () => null, Fragment: Symbol('Fragment') }
   }
   if (specifier === '@deepseek-ai/dsh-client-ui-primitives') {
-    return stub(['Button', 'Menu', 'IconBranchOutlineRegular', 'IconChevronDownOutlineRegular'])
+    return stub(['Button', 'Menu', 'Modal', 'IconBranchOutlineRegular', 'IconChevronDownOutlineRegular'])
   }
   return makeDeepStub()
 }
@@ -255,10 +256,16 @@ let changed = 0
 const branchPicker = aiFace.renderBranchPicker({
   workspaceId: 'review-workspace', label: 'Branch: main', branch: 'main', onChanged: () => { changed++ },
 })
-queuedHookValues.push({
+const branchRows = {
   repository: true, current: 'main', localBranches: ['main', 'dev'], remoteBranches: ['origin/feature'],
-})
-const menu = branchPicker.type(branchPicker.props).children[0].props
+}
+const pendingBranch = { current: null }
+const renderPicker = () => {
+  queuedHookValues.push(branchRows, null, false, false, pendingBranch.current)
+  queuedHookRefs.push(pendingBranch)
+  return branchPicker.type(branchPicker.props)
+}
+const menu = renderPicker().children[0].props
 assert.equal(menu.items.find(item => item.id === 'local:main').disabled, true)
 assert.equal(menu.items.find(item => item.id === 'remote:origin/feature').label, 'origin/feature')
 gitRemote.checkout = async request => {
@@ -269,13 +276,26 @@ gitRemote.checkoutRemote = async request => {
   checkoutRequests.push(request)
   return { ok: false, error: { message: 'Switch blocked' } }
 }
-window.confirm = () => false
-await menu.onSelect('local:dev')
+window.confirm = () => { throw new Error('Branch changes must use the themed dialog') }
+menu.onSelect('local:dev')
 assert.deepEqual(checkoutRequests, [])
-window.confirm = () => true
-await menu.onSelect('local:main')
-await menu.onSelect('local:dev')
-await menu.onSelect('remote:origin/feature')
+let dialog = renderPicker().children[2]
+assert.equal(dialog.props.title, '切换分支')
+assert.equal(dialog.children[0].children[0], 'dev')
+assert.equal(dialog.props.footer[0].props['data-modal-autofocus'], true)
+dialog.props.footer[0].props.onClick()
+assert.equal(renderPicker().children[2], null)
+assert.deepEqual(checkoutRequests, [])
+menu.onSelect('local:main')
+assert.equal(renderPicker().children[2], null)
+menu.onSelect('local:dev')
+dialog = renderPicker().children[2]
+await dialog.props.footer[1].props.onClick()
+await dialog.props.footer[1].props.onClick()
+menu.onSelect('remote:origin/feature')
+dialog = renderPicker().children[2]
+assert.equal(dialog.props.title, '检出远程分支')
+await dialog.props.footer[1].props.onClick()
 assert.deepEqual(checkoutRequests, [
   { workspaceId: 'review-workspace', branch: 'dev' },
   { workspaceId: 'review-workspace', branch: 'origin/feature' },

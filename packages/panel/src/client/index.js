@@ -13,6 +13,7 @@ import {
   IconBranchOutlineRegular,
   IconChevronDownOutlineRegular,
   Menu,
+  Modal,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import GIT_REMOTE from '../../../controller/lib/typert.remote-client.js'
 
@@ -105,9 +106,47 @@ function boundWorkspaceId(workspaces, sessionId) {
   return (bound ?? workspaces[0])?.workspaceId
 }
 
-/** Shared confirm before any branch mutation on the shared checkout. */
-function confirmed(message) {
-  return window.confirm(message)
+/** Ask for confirmation in the host theme before mutating the shared checkout. */
+function useBranchConfirmation(workspaceId, git, run) {
+  const [request, setRequest] = React.useState(null)
+  const pending = React.useRef(null)
+  const close = () => {
+    pending.current = null
+    setRequest(null)
+  }
+  const ask = (kind, branch, onSuccess) => {
+    if (workspaceId === undefined) return
+    const next = { workspaceId, kind, branch, onSuccess }
+    pending.current = next
+    setRequest(next)
+  }
+  if (request === null || request.workspaceId !== workspaceId) return { ask, dialog: null }
+  const confirm = async () => {
+    if (pending.current !== request) return
+    close()
+    if (await run(() => git[request.kind](request.workspaceId, request.branch))) request.onSuccess?.()
+  }
+  const titles = { checkout: '切换分支', checkoutRemote: '检出远程分支', create: '创建并切换分支' }
+  const descriptions = {
+    checkout: '将共享工作区切换到以下分支。',
+    checkoutRemote: '将为以下远程分支创建本地跟踪分支，并切换过去。',
+    create: '将在共享工作区创建以下分支并切换过去。',
+  }
+  return {
+    ask,
+    dialog: h(Modal, {
+      open: true,
+      onClose: close,
+      title: titles[request.kind],
+      closeLabel: '关闭',
+      description: descriptions[request.kind],
+      footer: [
+        h(Button, { key: 'cancel', type: 'button', variant: 'outline', 'data-modal-autofocus': true, onClick: close }, '取消'),
+        h(Button, { key: 'confirm', type: 'button', variant: 'primary', onClick: confirm },
+          request.kind === 'create' ? '创建并切换' : '确认切换'),
+      ],
+    }, h('code', { style: { overflowWrap: 'anywhere', fontFamily: 'var(--ds-font-family-code, monospace)' } }, request.branch)),
+  }
 }
 
 /**
@@ -126,6 +165,7 @@ function BranchMenu({ workspaceId, git, openPanel, label, branch, onChanged }) {
   const inReview = label !== undefined
   const { rows, error, busy, refresh, run } = useBranches(git, workspaceId, !inReview)
   const [open, setOpen] = React.useState(false)
+  const confirmation = useBranchConfirmation(workspaceId, git, run)
 
   if (!inReview && rows?.repository !== true) {
     return error === null ? null : h('span', { style: { fontSize: 12, opacity: 0.7 } }, error)
@@ -148,7 +188,7 @@ function BranchMenu({ workspaceId, git, openPanel, label, branch, onChanged }) {
     }
   }
 
-  const onSelect = async (id) => {
+  const onSelect = (id) => {
     setOpen(false)
     if (id === 'open-panel') {
       openPanel()
@@ -158,12 +198,10 @@ function BranchMenu({ workspaceId, git, openPanel, label, branch, onChanged }) {
     const kind = id.slice(0, separator)
     const branch = id.slice(separator + 1)
     if (busy || workspaceId === undefined) return
-    if (kind === 'local' && localBranches.includes(branch) && branch !== current
-      && confirmed(`切换共享工作区到分支 ${branch}？`)) {
-      if (await run(() => git.checkout(workspaceId, branch))) onChanged?.()
-    } else if (kind === 'remote' && remoteBranches.includes(branch)
-      && confirmed(`创建并切换到远程分支 ${branch}？`)) {
-      if (await run(() => git.checkoutRemote(workspaceId, branch))) onChanged?.()
+    if (kind === 'local' && localBranches.includes(branch) && branch !== current) {
+      confirmation.ask('checkout', branch, onChanged)
+    } else if (kind === 'remote' && remoteBranches.includes(branch)) {
+      confirmation.ask('checkoutRemote', branch, onChanged)
     }
   }
 
@@ -208,7 +246,8 @@ function BranchMenu({ workspaceId, git, openPanel, label, branch, onChanged }) {
   return inReview ? h('div', { style: { minWidth: 0 } },
     menu,
     error === null ? null : h('div', { role: 'alert', style: { color: 'var(--dsw-alias-label-danger)', fontSize: 12, overflowWrap: 'anywhere' } }, error),
-  ) : menu
+    confirmation.dialog,
+  ) : h(React.Fragment, null, menu, confirmation.dialog)
 }
 
 /**
@@ -284,6 +323,7 @@ function BranchesPage({ sessionId, useWorkspaces, git }) {
   const { rows, error, busy, refresh, run } = useBranches(git, selected)
   const [draft, setDraft] = React.useState('')
   const [syncing, setSyncing] = React.useState(false)
+  const confirmation = useBranchConfirmation(selected, git, run)
 
   const syncRemote = async () => {
     if (busy || syncing || selected === undefined) return
@@ -293,23 +333,12 @@ function BranchesPage({ sessionId, useWorkspaces, git }) {
   }
 
   const current = rows?.repository === true ? rows.current : null
-  const switchTo = (branch) => {
-    if (!confirmed(`切换共享工作区到分支 ${branch}？`)) return
-    void run(() => git.checkout(selected, branch))
-  }
-  const switchRemote = (branch) => {
-    if (!confirmed(`创建并切换到远程分支 ${branch}？`)) return
-    void run(() => git.checkoutRemote(selected, branch))
-  }
+  const switchTo = branch => confirmation.ask('checkout', branch)
+  const switchRemote = branch => confirmation.ask('checkoutRemote', branch)
   const create = () => {
     const branch = draft.trim()
     if (branch === '') return
-    if (!confirmed(`创建并切换到新分支 ${branch}？`)) return
-    void run(async () => {
-      const result = await git.create(selected, branch)
-      if (result.ok) setDraft('')
-      return result
-    })
+    confirmation.ask('create', branch, () => setDraft(''))
   }
 
   const branchRow = (branch, isCurrent, onPick) => h(
@@ -354,6 +383,7 @@ function BranchesPage({ sessionId, useWorkspaces, git }) {
   return h(
     'div',
     { style: { display: 'flex', flexDirection: 'column', minHeight: 0, padding: '12px 14px', fontSize: 13, color: 'inherit' } },
+    confirmation.dialog,
     h(
       'div',
       { style: { display: 'flex', gap: 8, alignItems: 'center' } },

@@ -26259,8 +26259,49 @@ function boundWorkspaceId(workspaces, sessionId) {
   const bound = workspaces.find((workspace) => workspace.sessionIds?.includes(sessionId) === true);
   return (bound ?? workspaces[0])?.workspaceId;
 }
-function confirmed(message) {
-  return window.confirm(message);
+function useBranchConfirmation(workspaceId, git, run) {
+  const [request, setRequest] = import_react.default.useState(null);
+  const pending = import_react.default.useRef(null);
+  const close = () => {
+    pending.current = null;
+    setRequest(null);
+  };
+  const ask = (kind, branch, onSuccess) => {
+    if (workspaceId === void 0) return;
+    const next = { workspaceId, kind, branch, onSuccess };
+    pending.current = next;
+    setRequest(next);
+  };
+  if (request === null || request.workspaceId !== workspaceId) return { ask, dialog: null };
+  const confirm = async () => {
+    if (pending.current !== request) return;
+    close();
+    if (await run(() => git[request.kind](request.workspaceId, request.branch))) request.onSuccess?.();
+  };
+  const titles = { checkout: "\u5207\u6362\u5206\u652F", checkoutRemote: "\u68C0\u51FA\u8FDC\u7A0B\u5206\u652F", create: "\u521B\u5EFA\u5E76\u5207\u6362\u5206\u652F" };
+  const descriptions = {
+    checkout: "\u5C06\u5171\u4EAB\u5DE5\u4F5C\u533A\u5207\u6362\u5230\u4EE5\u4E0B\u5206\u652F\u3002",
+    checkoutRemote: "\u5C06\u4E3A\u4EE5\u4E0B\u8FDC\u7A0B\u5206\u652F\u521B\u5EFA\u672C\u5730\u8DDF\u8E2A\u5206\u652F\uFF0C\u5E76\u5207\u6362\u8FC7\u53BB\u3002",
+    create: "\u5C06\u5728\u5171\u4EAB\u5DE5\u4F5C\u533A\u521B\u5EFA\u4EE5\u4E0B\u5206\u652F\u5E76\u5207\u6362\u8FC7\u53BB\u3002"
+  };
+  return {
+    ask,
+    dialog: h(import_dsh_client_ui_primitives.Modal, {
+      open: true,
+      onClose: close,
+      title: titles[request.kind],
+      closeLabel: "\u5173\u95ED",
+      description: descriptions[request.kind],
+      footer: [
+        h(import_dsh_client_ui_primitives.Button, { key: "cancel", type: "button", variant: "outline", "data-modal-autofocus": true, onClick: close }, "\u53D6\u6D88"),
+        h(
+          import_dsh_client_ui_primitives.Button,
+          { key: "confirm", type: "button", variant: "primary", onClick: confirm },
+          request.kind === "create" ? "\u521B\u5EFA\u5E76\u5207\u6362" : "\u786E\u8BA4\u5207\u6362"
+        )
+      ]
+    }, h("code", { style: { overflowWrap: "anywhere", fontFamily: "var(--ds-font-family-code, monospace)" } }, request.branch))
+  };
 }
 function BranchChip({ sessionId, useWorkspaces, git, openPanel }) {
   const workspaces = useWorkspaces((state) => state.items) || [];
@@ -26271,6 +26312,7 @@ function BranchMenu({ workspaceId, git, openPanel, label, branch, onChanged }) {
   const inReview = label !== void 0;
   const { rows, error: error62, busy, refresh, run } = useBranches(git, workspaceId, !inReview);
   const [open2, setOpen] = import_react.default.useState(false);
+  const confirmation = useBranchConfirmation(workspaceId, git, run);
   if (!inReview && rows?.repository !== true) {
     return error62 === null ? null : h("span", { style: { fontSize: 12, opacity: 0.7 } }, error62);
   }
@@ -26288,7 +26330,7 @@ function BranchMenu({ workspaceId, git, openPanel, label, branch, onChanged }) {
       items.push({ id: `remote:${branch2}`, label: branch2 });
     }
   }
-  const onSelect = async (id) => {
+  const onSelect = (id) => {
     setOpen(false);
     if (id === "open-panel") {
       openPanel();
@@ -26298,10 +26340,10 @@ function BranchMenu({ workspaceId, git, openPanel, label, branch, onChanged }) {
     const kind = id.slice(0, separator);
     const branch2 = id.slice(separator + 1);
     if (busy || workspaceId === void 0) return;
-    if (kind === "local" && localBranches.includes(branch2) && branch2 !== current && confirmed(`\u5207\u6362\u5171\u4EAB\u5DE5\u4F5C\u533A\u5230\u5206\u652F ${branch2}\uFF1F`)) {
-      if (await run(() => git.checkout(workspaceId, branch2))) onChanged?.();
-    } else if (kind === "remote" && remoteBranches.includes(branch2) && confirmed(`\u521B\u5EFA\u5E76\u5207\u6362\u5230\u8FDC\u7A0B\u5206\u652F ${branch2}\uFF1F`)) {
-      if (await run(() => git.checkoutRemote(workspaceId, branch2))) onChanged?.();
+    if (kind === "local" && localBranches.includes(branch2) && branch2 !== current) {
+      confirmation.ask("checkout", branch2, onChanged);
+    } else if (kind === "remote" && remoteBranches.includes(branch2)) {
+      confirmation.ask("checkoutRemote", branch2, onChanged);
     }
   };
   const triggerLabel = label ?? (current == null ? "Detached HEAD" : current);
@@ -26346,8 +26388,9 @@ function BranchMenu({ workspaceId, git, openPanel, label, branch, onChanged }) {
     "div",
     { style: { minWidth: 0 } },
     menu,
-    error62 === null ? null : h("div", { role: "alert", style: { color: "var(--dsw-alias-label-danger)", fontSize: 12, overflowWrap: "anywhere" } }, error62)
-  ) : menu;
+    error62 === null ? null : h("div", { role: "alert", style: { color: "var(--dsw-alias-label-danger)", fontSize: 12, overflowWrap: "anywhere" } }, error62),
+    confirmation.dialog
+  ) : h(import_react.default.Fragment, null, menu, confirmation.dialog);
 }
 function WorkspacePicker({ workspaces, selected, disabled, onPick }) {
   const [open2, setOpen] = import_react.default.useState(false);
@@ -26408,6 +26451,7 @@ function BranchesPage({ sessionId, useWorkspaces, git }) {
   const { rows, error: error62, busy, refresh, run } = useBranches(git, selected);
   const [draft, setDraft] = import_react.default.useState("");
   const [syncing, setSyncing] = import_react.default.useState(false);
+  const confirmation = useBranchConfirmation(selected, git, run);
   const syncRemote = async () => {
     if (busy || syncing || selected === void 0) return;
     setSyncing(true);
@@ -26418,23 +26462,12 @@ function BranchesPage({ sessionId, useWorkspaces, git }) {
     }
   };
   const current = rows?.repository === true ? rows.current : null;
-  const switchTo = (branch) => {
-    if (!confirmed(`\u5207\u6362\u5171\u4EAB\u5DE5\u4F5C\u533A\u5230\u5206\u652F ${branch}\uFF1F`)) return;
-    void run(() => git.checkout(selected, branch));
-  };
-  const switchRemote = (branch) => {
-    if (!confirmed(`\u521B\u5EFA\u5E76\u5207\u6362\u5230\u8FDC\u7A0B\u5206\u652F ${branch}\uFF1F`)) return;
-    void run(() => git.checkoutRemote(selected, branch));
-  };
+  const switchTo = (branch) => confirmation.ask("checkout", branch);
+  const switchRemote = (branch) => confirmation.ask("checkoutRemote", branch);
   const create = () => {
     const branch = draft.trim();
     if (branch === "") return;
-    if (!confirmed(`\u521B\u5EFA\u5E76\u5207\u6362\u5230\u65B0\u5206\u652F ${branch}\uFF1F`)) return;
-    void run(async () => {
-      const result = await git.create(selected, branch);
-      if (result.ok) setDraft("");
-      return result;
-    });
+    confirmation.ask("create", branch, () => setDraft(""));
   };
   const branchRow = (branch, isCurrent, onPick) => h(
     "button",
@@ -26476,6 +26509,7 @@ function BranchesPage({ sessionId, useWorkspaces, git }) {
   return h(
     "div",
     { style: { display: "flex", flexDirection: "column", minHeight: 0, padding: "12px 14px", fontSize: 13, color: "inherit" } },
+    confirmation.dialog,
     h(
       "div",
       { style: { display: "flex", gap: 8, alignItems: "center" } },
