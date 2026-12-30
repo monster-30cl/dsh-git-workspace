@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -17,10 +21,74 @@ jobs:
         with:
           node-version: 22.19.0
       - run: corepack enable
+      - name: Verify release tag
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check
       - run: pnpm pack
+      - name: Verify standalone installation
+        run: |
+          mkdir "$RUNNER_TEMP/plugin-test"
+          echo '{"private":true}' > "$RUNNER_TEMP/plugin-test/package.json"
+          pnpm --dir "$RUNNER_TEMP/plugin-test" add --ignore-scripts "$PWD"/*.tgz
+          node scripts/verify-install.mjs "$RUNNER_TEMP/plugin-test"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugin
+          path: '*.tgz'
+          if-no-files-found: error
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" ./*.tgz --generate-notes --verify-tag
+        run: |
+          url="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME"
+          release_status() {
+            curl -sS -o /dev/null -w '%{http_code}' --retry 3 \
+              -H "Authorization: Bearer $GH_TOKEN" "$url"
+          }
+          status=$(release_status)
+          case "$status" in
+            200) echo "GitHub Release $GITHUB_REF_NAME already exists. Skipping."; exit 0 ;;
+            404) ;;
+            *) echo "::error::GitHub Release lookup failed (HTTP $status)"; exit 1 ;;
+          esac
+          if ! gh release create "$GITHUB_REF_NAME" ./*.tgz --generate-notes --verify-tag; then
+            # A manual release can race the tag workflow.
+            [[ "$(release_status)" == 200 ]] || exit 1
+            echo "GitHub Release $GITHUB_REF_NAME was published concurrently."
+          fi
+
+  npm:
+    needs: release
+    if: github.ref_name != format('v{0}', vars.NPM_BOOTSTRAP_VERSION)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: plugin
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Publish the release archive with npm trusted publishing
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          url="https://registry.npmjs.org/@monster-30cl%2fdsh-git-workspace/$version"
+          npm_status() {
+            curl -sS -o /dev/null -w '%{http_code}' --retry 3 "$url"
+          }
+          status=$(npm_status)
+          case "$status" in
+            200) echo "npm version $version already exists. Skipping."; exit 0 ;;
+            404) ;;
+            *) echo "::error::npm version lookup failed (HTTP $status)"; exit 1 ;;
+          esac
+          archive="monster-30cl-dsh-git-workspace-$version.tgz"
+          tag=latest
+          if [[ "$version" == *-* ]]; then tag=next; fi
+          if ! npm publish "./$archive" --access public --tag "$tag" --registry=https://registry.npmjs.org/; then
+            [[ "$(npm_status)" == 200 ]] || exit 1
+            echo "npm version $version was published concurrently."
+          fi

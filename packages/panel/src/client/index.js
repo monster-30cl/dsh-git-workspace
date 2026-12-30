@@ -13,10 +13,11 @@ import {
   IconBranchOutlineRegular,
   IconChevronDownOutlineRegular,
   Menu,
+  Modal,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import GIT_REMOTE from '../../../controller/lib/typert.remote-client.js'
 
-export const inject = ['slots', 'remote', 'sidebarRightTabs', 'sidebarRight']
+export const inject = ['slots', 'remote', 'sidebarRightTabs', 'sidebarRight', 'uiSession', 'layout', 'shortcuts', 'locale']
 
 /** This implementation's identity in the tab system: the key its body registers under. */
 const BRANCHES_ID = '@local/dsh-git-branch-panel/branches'
@@ -33,13 +34,17 @@ function describeError(result) {
   return 'Git request failed'
 }
 
+function describeException(error) {
+  return error instanceof Error ? error.message : String(error)
+}
+
 /**
  * Read and mutate one workspace's branches, keeping the last answer in local state.
  * @param git - injected Git Workspace operations.
  * @param workspaceId - the workspace to read, or undefined before any is known.
  * @returns the last list, the pending error, the busy flag, and the readers.
  */
-function useBranches(git, workspaceId) {
+function useBranches(git, workspaceId, autoRead = true) {
   const [rows, setRows] = React.useState(null)
   const [error, setError] = React.useState(null)
   const [busy, setBusy] = React.useState(false)
@@ -65,7 +70,7 @@ function useBranches(git, workspaceId) {
     try {
       apply(await git.list(workspaceId))
     } catch (failure) {
-      setError(String((failure && failure.stack) || failure))
+      setError(describeException(failure))
       setBusy(false)
     }
   }, [apply, git, workspaceId])
@@ -73,16 +78,19 @@ function useBranches(git, workspaceId) {
   const run = React.useCallback(async (action) => {
     setBusy(true)
     try {
-      apply(await action())
+      const result = await action()
+      apply(result)
+      return result.ok
     } catch (failure) {
-      setError(String((failure && failure.stack) || failure))
+      setError(describeException(failure))
       setBusy(false)
+      return false
     }
   }, [apply])
 
   React.useEffect(() => {
-    void refresh()
-  }, [refresh])
+    if (autoRead) void refresh()
+  }, [autoRead, refresh])
 
   return { rows, error, busy, refresh, run }
 }
@@ -98,9 +106,47 @@ function boundWorkspaceId(workspaces, sessionId) {
   return (bound ?? workspaces[0])?.workspaceId
 }
 
-/** Shared confirm before any branch mutation on the shared checkout. */
-function confirmed(message) {
-  return window.confirm(message)
+/** Ask for confirmation in the host theme before mutating the shared checkout. */
+function useBranchConfirmation(workspaceId, git, run) {
+  const [request, setRequest] = React.useState(null)
+  const pending = React.useRef(null)
+  const close = () => {
+    pending.current = null
+    setRequest(null)
+  }
+  const ask = (kind, branch, onSuccess) => {
+    if (workspaceId === undefined) return
+    const next = { workspaceId, kind, branch, onSuccess }
+    pending.current = next
+    setRequest(next)
+  }
+  if (request === null || request.workspaceId !== workspaceId) return { ask, dialog: null }
+  const confirm = async () => {
+    if (pending.current !== request) return
+    close()
+    if (await run(() => git[request.kind](request.workspaceId, request.branch))) request.onSuccess?.()
+  }
+  const titles = { checkout: '切换分支', checkoutRemote: '检出远程分支', create: '创建并切换分支' }
+  const descriptions = {
+    checkout: '将共享工作区切换到以下分支。',
+    checkoutRemote: '将为以下远程分支创建本地跟踪分支，并切换过去。',
+    create: '将在共享工作区创建以下分支并切换过去。',
+  }
+  return {
+    ask,
+    dialog: h(Modal, {
+      open: true,
+      onClose: close,
+      title: titles[request.kind],
+      closeLabel: '关闭',
+      description: descriptions[request.kind],
+      footer: [
+        h(Button, { key: 'cancel', type: 'button', variant: 'outline', 'data-modal-autofocus': true, onClick: close }, '取消'),
+        h(Button, { key: 'confirm', type: 'button', variant: 'primary', onClick: confirm },
+          request.kind === 'create' ? '创建并切换' : '确认切换'),
+      ],
+    }, h('code', { style: { overflowWrap: 'anywhere', fontFamily: 'var(--ds-font-family-code, monospace)' } }, request.branch)),
+  }
 }
 
 /**
@@ -111,31 +157,33 @@ function confirmed(message) {
 function BranchChip({ sessionId, useWorkspaces, git, openPanel }) {
   const workspaces = useWorkspaces((state) => state.items) || []
   const workspaceId = boundWorkspaceId(workspaces, sessionId)
-  const { rows, error, busy, run } = useBranches(git, workspaceId)
-  const [open, setOpen] = React.useState(false)
+  return h(BranchMenu, { key: workspaceId, workspaceId, git, openPanel })
+}
 
-  if (rows === null || rows.repository !== true) {
+/** The review header and session header share the same branch picker. */
+function BranchMenu({ workspaceId, git, openPanel, label, branch, onChanged }) {
+  const inReview = label !== undefined
+  const { rows, error, busy, refresh, run } = useBranches(git, workspaceId, !inReview)
+  const [open, setOpen] = React.useState(false)
+  const confirmation = useBranchConfirmation(workspaceId, git, run)
+
+  if (!inReview && rows?.repository !== true) {
     return error === null ? null : h('span', { style: { fontSize: 12, opacity: 0.7 } }, error)
   }
 
-  const current = rows.current
-  const switchTo = (branch) => {
-    if (!confirmed(`切换共享工作区到分支 ${branch}？`)) return
-    void run(() => git.checkout(workspaceId, branch))
-  }
-  const switchRemote = (branch) => {
-    if (!confirmed(`创建并切换到远程分支 ${branch}？`)) return
-    void run(() => git.checkoutRemote(workspaceId, branch))
-  }
-
-  const items = [{ type: 'label', id: 'local-label', text: '本地分支' }]
-  for (const branch of rows.localBranches) {
+  const current = rows?.repository === true ? rows.current : null
+  const localBranches = rows?.repository === true ? rows.localBranches : []
+  const remoteBranches = rows?.repository === true ? rows.remoteBranches : []
+  const items = rows?.repository === true
+    ? [{ type: 'label', id: 'local-label', text: '本地分支' }]
+    : [{ type: 'label', id: 'branch-status', text: error ?? (busy ? '正在加载分支…' : '没有可用分支') }]
+  for (const branch of localBranches) {
     items.push({ id: `local:${branch}`, label: branch, disabled: branch === current })
   }
-  if (rows.remoteBranches.length > 0) {
+  if (remoteBranches.length > 0) {
     items.push({ type: 'separator', id: 'remote-separator' })
     items.push({ type: 'label', id: 'remote-label', text: '远程分支' })
-    for (const branch of rows.remoteBranches) {
+    for (const branch of remoteBranches) {
       items.push({ id: `remote:${branch}`, label: branch })
     }
   }
@@ -149,18 +197,23 @@ function BranchChip({ sessionId, useWorkspaces, git, openPanel }) {
     const separator = id.indexOf(':')
     const kind = id.slice(0, separator)
     const branch = id.slice(separator + 1)
-    if (kind === 'local') switchTo(branch)
-    if (kind === 'remote') switchRemote(branch)
+    if (busy || workspaceId === undefined) return
+    if (kind === 'local' && localBranches.includes(branch) && branch !== current) {
+      confirmation.ask('checkout', branch, onChanged)
+    } else if (kind === 'remote' && remoteBranches.includes(branch)) {
+      confirmation.ask('checkoutRemote', branch, onChanged)
+    }
   }
 
-  return h(Menu, {
+  const triggerLabel = label ?? (current == null ? 'Detached HEAD' : current)
+  const menu = h(Menu, {
     open,
     onClose: () => setOpen(false),
     onSelect,
     items,
     footer: [{ id: 'open-panel', label: '在右侧栏打开分支面板' }],
-    selectedId: current === null ? undefined : `local:${current}`,
-    align: 'end',
+    selectedId: current == null ? undefined : `local:${current}`,
+    align: inReview ? 'start' : 'end',
     side: 'bottom',
     portal: true,
     dense: true,
@@ -172,14 +225,85 @@ function BranchChip({ sessionId, useWorkspaces, git, openPanel }) {
         icon: h(IconBranchOutlineRegular, { size: 16 }),
         'aria-haspopup': 'menu',
         'aria-expanded': open,
-        disabled: busy,
-        onClick: () => setOpen((value) => !value),
-        title: error === null ? '切换 Git 分支' : error,
+        disabled: busy && !open,
+        style: inReview ? { maxWidth: '100%', minWidth: 0 } : undefined,
+        'data-git-review-branch-picker': inReview || undefined,
+        'data-git-branch': inReview ? branch ?? '' : undefined,
+        onClick: () => {
+          if (!open) void refresh()
+          setOpen(!open)
+        },
+        title: error ?? (inReview ? triggerLabel : '切换 Git 分支'),
       },
       h(
         'span',
-        { style: { maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
-        current === null ? 'Detached HEAD' : current,
+        { style: { minWidth: 0, maxWidth: inReview ? 320 : 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+        triggerLabel,
+      ),
+      h(IconChevronDownOutlineRegular, { size: 14 }),
+    ),
+  })
+  return inReview ? h('div', { style: { minWidth: 0 } },
+    menu,
+    error === null ? null : h('div', { role: 'alert', style: { color: 'var(--dsw-alias-label-danger)', fontSize: 12, overflowWrap: 'anywhere' } }, error),
+    confirmation.dialog,
+  ) : h(React.Fragment, null, menu, confirmation.dialog)
+}
+
+/**
+ * The workspace picker: the same themed menu the Session-header branch chip
+ * uses, so the pane's controls read as one family instead of mixing a native
+ * `<select>` with DSH buttons.
+ * @param props - every registered workspace, the chosen one, and the picker.
+ * @returns the menu trigger and its workspace list.
+ */
+function WorkspacePicker({ workspaces, selected, disabled, onPick }) {
+  const [open, setOpen] = React.useState(false)
+  const labelOf = (workspace) => workspace.title || workspace.path || workspace.workspaceId
+  const current = workspaces.find((workspace) => workspace.workspaceId === selected)
+  const currentLabel = current === undefined ? '选择工作区' : labelOf(current)
+  if (workspaces.length === 0) {
+    return h(Button, {
+      size: 'sm',
+      variant: 'outline',
+      disabled: true,
+      style: { flex: 1, minWidth: 0, justifyContent: 'flex-start' },
+    }, '没有工作区')
+  }
+  const items = [{ type: 'label', id: 'workspace-label', text: '工作区' }]
+  for (const workspace of workspaces) {
+    items.push({ id: `workspace:${workspace.workspaceId}`, label: labelOf(workspace) })
+  }
+  return h(Menu, {
+    open,
+    onClose: () => setOpen(false),
+    onSelect: (id) => {
+      setOpen(false)
+      if (id.startsWith('workspace:')) onPick(id.slice('workspace:'.length))
+    },
+    items,
+    selectedId: selected === undefined ? undefined : `workspace:${selected}`,
+    align: 'start',
+    side: 'bottom',
+    portal: true,
+    dense: true,
+    anchor: h(
+      Button,
+      {
+        size: 'sm',
+        variant: 'outline',
+        'aria-haspopup': 'menu',
+        'aria-expanded': open,
+        'aria-label': '选择工作区',
+        title: currentLabel,
+        disabled,
+        style: { flex: 1, minWidth: 0, justifyContent: 'space-between', gap: 6 },
+        onClick: () => setOpen((value) => !value),
+      },
+      h(
+        'span',
+        { style: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+        currentLabel,
       ),
       h(IconChevronDownOutlineRegular, { size: 14 }),
     ),
@@ -198,25 +322,23 @@ function BranchesPage({ sessionId, useWorkspaces, git }) {
   const selected = workspaceId ?? boundWorkspaceId(workspaces, sessionId)
   const { rows, error, busy, refresh, run } = useBranches(git, selected)
   const [draft, setDraft] = React.useState('')
+  const [syncing, setSyncing] = React.useState(false)
+  const confirmation = useBranchConfirmation(selected, git, run)
+
+  const syncRemote = async () => {
+    if (busy || syncing || selected === undefined) return
+    setSyncing(true)
+    try { await run(() => git.fetchBranches(selected)) }
+    finally { setSyncing(false) }
+  }
 
   const current = rows?.repository === true ? rows.current : null
-  const switchTo = (branch) => {
-    if (!confirmed(`切换共享工作区到分支 ${branch}？`)) return
-    void run(() => git.checkout(selected, branch))
-  }
-  const switchRemote = (branch) => {
-    if (!confirmed(`创建并切换到远程分支 ${branch}？`)) return
-    void run(() => git.checkoutRemote(selected, branch))
-  }
+  const switchTo = branch => confirmation.ask('checkout', branch)
+  const switchRemote = branch => confirmation.ask('checkoutRemote', branch)
   const create = () => {
     const branch = draft.trim()
     if (branch === '') return
-    if (!confirmed(`创建并切换到新分支 ${branch}？`)) return
-    void run(async () => {
-      const result = await git.create(selected, branch)
-      if (result.ok) setDraft('')
-      return result
-    })
+    confirmation.ask('create', branch, () => setDraft(''))
   }
 
   const branchRow = (branch, isCurrent, onPick) => h(
@@ -261,24 +383,18 @@ function BranchesPage({ sessionId, useWorkspaces, git }) {
   return h(
     'div',
     { style: { display: 'flex', flexDirection: 'column', minHeight: 0, padding: '12px 14px', fontSize: 13, color: 'inherit' } },
+    confirmation.dialog,
     h(
       'div',
       { style: { display: 'flex', gap: 8, alignItems: 'center' } },
-      h(
-        'select',
-        {
-          value: selected ?? '',
-          onChange: (event) => setWorkspaceId(event.target.value),
-          style: fieldStyle,
-        },
-        workspaces.length === 0 && h('option', { key: 'none', value: '' }, '没有工作区'),
-        workspaces.map((workspace) => h(
-          'option',
-          { key: workspace.workspaceId, value: workspace.workspaceId },
-          workspace.title || workspace.path || workspace.workspaceId,
-        )),
-      ),
+      h(WorkspacePicker, {
+        workspaces,
+        selected,
+        disabled: busy || syncing,
+        onPick: (id) => setWorkspaceId(id),
+      }),
       h(Button, { size: 'sm', variant: 'outline', disabled: busy || selected === undefined, onClick: () => void refresh() }, '刷新'),
+      h(Button, { size: 'sm', variant: 'outline', disabled: busy || syncing || selected === undefined, title: '同步远端分支并清理已删除的远端记录，不合并代码', 'aria-busy': syncing, 'data-git-fetch-branches': true, onClick: () => void syncRemote() }, syncing ? '同步中…' : '同步远端'),
     ),
     error !== null && h('div', { style: { marginTop: 10, opacity: 0.85 } }, error),
     rows === null && error === null && h('div', { style: { marginTop: 10, opacity: 0.7 } }, '加载中…'),
@@ -313,28 +429,104 @@ function BranchesPage({ sessionId, useWorkspaces, git }) {
  * @param ctx - the client plugin context.
  */
 export function apply(ctx) {
-  ctx.inject(GitReview.inject, (reviewCtx) => { reviewCtx.plugin(GitReview) })
-  ctx.effect(() => {
-    let closed = false
-    let unmount
-    void ctx.remote.$mount(GIT_REMOTE).then(dispose => {
-      if (closed) { dispose(); return }
+  const shortcutText = ctx.locale.bind('gitWorkspace.shortcuts')
+  ctx.effect(() => ctx.locale.register('gitWorkspace.shortcuts', { zh: {"review":"打开 Git 代码审查","branches":"打开 Git 分支列表","noSession":"请先选择一个对话"}, en: {"review":"Open Git review","branches":"Open Git branches","noSession":"Select a conversation first"} }), 'gitWorkspace.shortcuts: dictionaries')
+  ctx.effect(() => ctx.shortcuts.register({
+    id: 'git.workspace.review.open', label: () => shortcutText('review'),
+    aliases: ["Git","代码审查","git review"], defaults: {},
+    regions: ['page', 'editable', 'terminal'], modals: [],
+    resolve: () => {
+      const sessionId = ctx.uiSession.adapter.current.getSnapshot().key
+      if (sessionId === undefined) return { status: 'blocked', reason: shortcutText('noSession') }
+      return { status: 'handled', run: () => {
+        ctx.layout.selectPanel(null)
+        let attempts = 0
+        const open = () => {
+          if (ctx.uiSession.adapter.current.getSnapshot().key !== sessionId) return
+          if (ctx.sidebarRight.mounted.getSnapshot() === sessionId) {
+            try { ctx.sidebarRight.openTab('gitHistory'); return }
+            catch (error) { if (!(error instanceof Error) || !error.message.includes('no session surface is mounted')) throw error }
+          }
+          if (++attempts < 120) requestAnimationFrame(open)
+        }
+        requestAnimationFrame(open)
+      } }
+    },
+  }), 'git.workspace.review.open: shortcut')
+  ctx.effect(() => ctx.shortcuts.register({
+    id: 'git.workspace.branches.open', label: () => shortcutText('branches'),
+    aliases: ["Git","分支列表","git branches"], defaults: {},
+    regions: ['page', 'editable', 'terminal'], modals: [],
+    resolve: () => {
+      const sessionId = ctx.uiSession.adapter.current.getSnapshot().key
+      if (sessionId === undefined) return { status: 'blocked', reason: shortcutText('noSession') }
+      return { status: 'handled', run: () => {
+        ctx.layout.selectPanel(null)
+        let attempts = 0
+        const open = () => {
+          if (ctx.uiSession.adapter.current.getSnapshot().key !== sessionId) return
+          if (ctx.sidebarRight.mounted.getSnapshot() === sessionId) {
+            try { ctx.sidebarRight.openTab('gitBranches'); return }
+            catch (error) { if (!(error instanceof Error) || !error.message.includes('no session surface is mounted')) throw error }
+          }
+          if (++attempts < 120) requestAnimationFrame(open)
+        }
+        requestAnimationFrame(open)
+      } }
+    },
+  }), 'git.workspace.branches.open: shortcut')
+
+  let branchCtx
+  ctx.inject(['remote.gitWorkspace'], remoteCtx => {
+    remoteCtx.effect(() => {
+      branchCtx = remoteCtx
+      return () => { if (branchCtx === remoteCtx) branchCtx = undefined }
+    }, 'git-panel: branch service')
+  })
+  let closed = false
+  let unmount
+  let mountReady
+  const mountRemote = () => mountReady ??= Promise.resolve()
+    .then(() => ctx.remote.$mount(GIT_REMOTE))
+    .then(dispose => {
+      if (closed) return dispose()
       unmount = dispose
-    }).catch(error => { ctx.logger.warn(error) })
-    return () => { closed = true; unmount?.() }
+    })
+  ctx.effect(() => {
+    void mountRemote().catch(error => { ctx.logger.warn(error) })
+    return () => { closed = true; return unmount?.() }
   }, 'git-panel: remote lifetime')
 
-  const namespace = () => {
-    const remote = ctx.get('remote.gitWorkspace')
-    if (remote === undefined) throw new Error('Git Remote is not mounted yet')
-    return remote
+  const invoke = async (method, request) => {
+    let mountFailed = false
+    try {
+      await mountRemote()
+    } catch {
+      mountFailed = true
+    }
+    if (closed) throw new Error('Git 分支面板已关闭。')
+    const remote = branchCtx?.remote.gitWorkspace
+    if (typeof remote?.[method] !== 'function') {
+      throw new Error(mountFailed
+        ? 'Git 分支服务加载失败，请重新加载插件后重试。'
+        : 'Git 分支服务不可用，请重新加载插件后重试。')
+    }
+    return remote[method](request)
   }
   const git = {
-    list: (workspaceId) => namespace().list({ workspaceId }),
-    checkout: (workspaceId, branch) => namespace().checkout({ workspaceId, branch }),
-    checkoutRemote: (workspaceId, branch) => namespace().checkoutRemote({ workspaceId, branch }),
-    create: (workspaceId, branch) => namespace().create({ workspaceId, branch }),
+    list: (workspaceId) => invoke('list', { workspaceId }),
+    fetchBranches: (workspaceId) => invoke('fetchBranches', { workspaceId }),
+    checkout: (workspaceId, branch) => invoke('checkout', { workspaceId, branch }),
+    checkoutRemote: (workspaceId, branch) => invoke('checkoutRemote', { workspaceId, branch }),
+    create: (workspaceId, branch) => invoke('create', { workspaceId, branch }),
   }
+  const openBranchPanel = () => ctx.sidebarRight.openTab(BRANCHES_KIND)
+  const renderBranchPicker = (props) => h(BranchMenu, {
+    ...props, key: props.workspaceId, git, openPanel: openBranchPanel,
+  })
+  ctx.inject(GitReview.inject, reviewCtx => {
+    reviewCtx.plugin({ ...GitReview, apply: ctx => GitReview.apply(ctx, renderBranchPicker) })
+  })
 
   ctx.effect(() => ctx.sidebarRightTabs.register({
     id: BRANCHES_ID,
@@ -353,7 +545,7 @@ export function apply(ctx) {
       name: 'conversation.session.header.utilities',
       id: 'git-branch-chip',
       order: 20,
-      inject: () => ({ git, openPanel: () => ctx.sidebarRight.openTab(BRANCHES_KIND) }),
+      inject: () => ({ git, openPanel: openBranchPanel }),
     },
     BranchChip,
   ))

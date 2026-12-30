@@ -8,10 +8,11 @@
  * component only assigns the split, so opening the tab shows the history and
  * the commit controls together.
  */
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { InjectFace, PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots'
 import { GitChangesBody } from './GitChangesBody.tsx'
 import { GitHistoryBody } from './GitHistoryBody.tsx'
+import type { BranchPickerRenderer } from './GitHistoryBody.tsx'
 import type { GitChangesInjected } from './changes.ts'
 import type { GitHistoryInjected } from './face.ts'
 import type { createGitHistoryStore } from './store.ts'
@@ -26,6 +27,7 @@ export type GitReviewPageProps =
   & PropsStore<ReturnType<typeof createGitHistoryStore>>
   & InjectFace<GitHistoryInjected & GitChangesInjected>
   & PropsLocale<'sidebarGitHistory'>
+  & { renderBranchPicker?: BranchPickerRenderer }
 
 /**
  * Render the commit history with the working-changes region docked beneath it.
@@ -33,10 +35,11 @@ export type GitReviewPageProps =
  * @returns the composed page.
  */
 export function GitReviewPage(props: GitReviewPageProps): ReactNode {
+  const [branchRevision, setBranchRevision] = useState(0)
   return (
     <div className={css.page}>
-      <GitHistoryBody {...props} />
-      <GitChangesBody {...props} />
+      <GitHistoryBody {...props} onBranchChanged={() => setBranchRevision(value => value + 1)} />
+      <GitChangesBody {...props} branchRevision={branchRevision} />
     </div>
   )
 }

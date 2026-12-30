@@ -1,6 +1,10 @@
 {
   "name": "@monster-30cl/dsh-git-workspace",
-  "version": "0.1.0",
+  "version": "0.2.3",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "description": "Git history, review, working-tree actions, and branch switching for DeepSeek Harness desktop workspaces.",
   "license": "MIT",
   "type": "module",
@@ -24,6 +28,8 @@
     "packages/panel/package.json",
     "README.md",
     "README_EN.md",
+    "docs/images/install-plugin.png",
+    "docs/images/install-npm.png",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md"
   ],
@@ -42,8 +48,8 @@
     "pack:release": "pnpm run check && pnpm pack"
   },
   "dependencies": {
-    "@monster-30cl/dsh-git-workspace-controller": "file:packages/controller",
-    "@monster-30cl/dsh-git-workspace-panel": "file:packages/panel"
+    "@monster-30cl/dsh-git-workspace-controller": "workspace:*",
+    "@monster-30cl/dsh-git-workspace-panel": "workspace:*"
   },
   "bundleDependencies": [
     "@monster-30cl/dsh-git-workspace-controller",
