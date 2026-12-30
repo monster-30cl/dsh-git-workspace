@@ -12,4 +12,6 @@ For the first release, use an npm account with publish access to the `@monster-3
 
 In the npm package settings, configure a [GitHub Actions trusted publisher](https://docs.npmjs.com/trusted-publishers/) for owner `monster-30cl`, repository `dsh-git-workspace`, and workflow `release.yml`. Leave the environment blank. The workflow uses GitHub OIDC.
 
-For each release, match the versions in all three manifests and push a matching `vX.Y.Z` tag. The workflow tests the packed archive in an isolated directory, attaches it to GitHub Releases and publishes the same file to npm. Prereleases use the `next` dist-tag. If the initial archive was published manually, skip the npm job for that version by setting the repository variable `NPM_BOOTSTRAP_VERSION` to the version without the leading `v` before pushing the tag.
+For each release, match the versions in all three manifests and push a matching `vX.Y.Z` tag. The workflow tests the archive in an isolated directory and checks each destination before publishing. An existing GitHub Release skips the GitHub upload. An existing npm version skips npm publication. If either lookup fails, the workflow reports the error. Prereleases use the `next` dist-tag.
+
+To reserve a version for manual npm publication, set the repository variable `NPM_BOOTSTRAP_VERSION` to the version without the leading `v` before pushing the tag.
