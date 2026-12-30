@@ -9,10 +9,10 @@ importers:
   .:
     dependencies:
       '@monster-30cl/dsh-git-workspace-controller':
-        specifier: file:packages/controller
+        specifier: workspace:*
         version: link:packages/controller
       '@monster-30cl/dsh-git-workspace-panel':
-        specifier: file:packages/panel
+        specifier: workspace:*
         version: link:packages/panel
     devDependencies:
       esbuild:

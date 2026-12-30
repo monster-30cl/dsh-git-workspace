@@ -9,7 +9,7 @@ kind: "package-bundle"
 
 **在 DeepSeek Harness 桌面端审查 AI 改动、生成提交备注并推送代码。**
 
-[下载桌面安装包](https://github.com/monster-30cl/dsh-git-workspace/releases) · [查看安装步骤](#安装) · [兼容性](#兼容性)
+[安装指南](#安装) · [npm 包](https://www.npmjs.com/package/@monster-30cl/dsh-git-workspace) · [下载 .tgz 安装包](https://github.com/monster-30cl/dsh-git-workspace/releases) · [兼容性](#兼容性)
 
 - **审查代码**。按作者、日期或备注搜索提交，双栏对比支持同步滚动和字号缩放。
 - **提交选中的改动**。勾选文件，一键生成可编辑的中文提交备注，确认后提交或推送。新文件需要先手动加入版本管理。
@@ -36,9 +36,30 @@ flowchart LR
 <a id="安装"></a>
 ## 安装
 
+### 方式一：通过 npm 安装（推荐）
+
+从 v0.2.3 起，插件已发布到 npm。按包名安装后，可在 DSH 内检查更新。
+
+1. 打开 DSH 桌面端的 **插件 → 添加插件**，在上方输入框粘贴完整包名。
+
+   ```text
+   @monster-30cl/dsh-git-workspace
+   ```
+
+2. 展开右侧的 **安装源**，选择 **中国大陆镜像源**，或选择 **自定义地址** 并填写 npm 官方源 `https://registry.npmjs.org/`。如果镜像暂时查不到新版本，可切换到官方源重试。
+3. 收起安装源菜单，点击 **安装**。安装完成后启用 **Git 分支面板**，重启 DSH，打开 Git 仓库，在右侧栏选择 **审查**。
+
+![DSH 安装示意图：上方填写插件包名，下方自定义地址填写 npm 官方源](docs/images/install-npm.png)
+
+**检查更新**：打开 **插件 → 我的 → Git 分支面板 → 版本信息**，查看可用版本并确认更新。
+
+**从 .tgz 迁移**：本地安装包无法自动查询 npm 版本。先确认所选源能查到插件，再通过 DSH 卸载旧版，按上面的包名重新安装一次。曾从源码安装的用户还应检查控制器和面板是否仍链接到开发目录。
+
+### 方式二：从本地 .tgz 安装
+
 1. 打开 [GitHub Releases](https://github.com/monster-30cl/dsh-git-workspace/releases)，在 **Assets** 下下载 `monster-30cl-dsh-git-workspace-*.tgz`。
 2. 在 DSH 桌面端打开 **插件 → 添加插件**，在上方输入框粘贴下载包的完整路径，再点击 **安装**。右侧的 **安装源** 用于选择 npm 镜像。
-3. 启用“Git 工作区”并重启 DSH。打开一个 Git 工作区，在右侧栏开始页选择 **审查**。
+3. 启用 **Git 分支面板** 并重启 DSH。打开一个 Git 工作区，在右侧栏开始页选择 **审查**。
 
 ![DSH 添加插件窗口，安装包完整路径填在上方输入框](docs/images/install-plugin.png)
 

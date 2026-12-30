@@ -9,7 +9,7 @@ kind: "package-bundle"
 
 **Review AI edits, generate commit messages, and push changes in DeepSeek Harness Desktop.**
 
-[Download the desktop package](https://github.com/monster-30cl/dsh-git-workspace/releases) · [Installation](#install) · [Compatibility](#compatibility)
+[Installation](#install) · [npm package](https://www.npmjs.com/package/@monster-30cl/dsh-git-workspace) · [Download .tgz](https://github.com/monster-30cl/dsh-git-workspace/releases) · [Compatibility](#compatibility)
 
 - **Review changes.** Filter commit history by author, date, or message. Compare files side by side with synchronized scrolling and adjustable text size.
 - **Commit selected changes.** Pick the files, generate an editable commit message in Chinese, and confirm the commit or push. Add new files to version control explicitly.
@@ -36,9 +36,30 @@ flowchart LR
 <a id="install"></a>
 ## Install
 
+### Option 1 — Install through npm (recommended)
+
+The plugin is available on npm starting with v0.2.3. Install by name to check for updates in DSH.
+
+1. Open **Plugins → Add plugin** in DSH Desktop and paste the full package name into the top field.
+
+   ```text
+   @monster-30cl/dsh-git-workspace
+   ```
+
+2. Open the registry menu on the right. Choose the mainland China mirror or select **Custom URL** and enter `https://registry.npmjs.org/`. If the mirror has yet to sync a release, try the official registry.
+3. Close the menu and click **Install**. Enable **Git branch panel**, restart DSH, open a Git repository, and select **Review** in the right sidebar.
+
+![DSH installation example showing the package name above and the npm registry URL below](docs/images/install-npm.png)
+
+**Check for updates** under **Plugins → My plugins → Git branch panel → Version information**. Select an available update and confirm.
+
+**Migrating from a .tgz file** — Local archives do not receive npm update checks. Verify that the registry lists the plugin, uninstall the old copy in DSH, then install by name once. If you previously installed from source, check whether the controller and panel still link to a development checkout.
+
+### Option 2 — Install from a local .tgz archive
+
 1. Open [GitHub Releases](https://github.com/monster-30cl/dsh-git-workspace/releases) and download `monster-30cl-dsh-git-workspace-*.tgz` from **Assets**.
 2. In DSH Desktop, open **Plugins → Add plugin**, paste the package's absolute path into the top field, and select **Install**. The registry control on the right selects an npm mirror.
-3. Enable **Git Workspace** and restart DSH. Open a Git workspace and select **Review** on the right sidebar start page.
+3. Enable **Git branch panel** and restart DSH. Open a Git workspace and select **Review** on the right sidebar start page.
 
 ![DSH Add plugin dialog with the package's absolute path in the top field](docs/images/install-plugin.png)
 
