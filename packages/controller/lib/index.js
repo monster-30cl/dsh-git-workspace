@@ -570,6 +570,14 @@ var GitWorkspaceController = class extends (_a = Service, _list_dec = [Remote("l
     if (workspace !== void 0) return workspace;
     throw new RemoteError("workspace/not-found", `workspace "${workspaceId}" not found`, { workspaceId });
   }
+  workspaceDirectory(workspace) {
+    const { path, defaultEnvironmentId } = workspace;
+    if (path) return path;
+    const registry = this.ctx.workspaceRegistry;
+    const directory = defaultEnvironmentId === void 0 ? void 0 : registry.environments?.mainDirectory(defaultEnvironmentId);
+    if (directory) return directory;
+    throw new Error("The workspace has no Git working directory.");
+  }
   async git(workspace, args, signal, operation, maxOutputBytes = this.config.maxOutputBytes) {
     let executable;
     try {
@@ -586,7 +594,7 @@ var GitWorkspaceController = class extends (_a = Service, _list_dec = [Remote("l
     try {
       handle = this.ctx.subprocess.spawn({
         argv: [executable, ...args],
-        cwd: workspace.path,
+        cwd: this.workspaceDirectory(workspace),
         stdio: {
           stdin: "ignore",
           stdout: { maxBytes: maxOutputBytes },

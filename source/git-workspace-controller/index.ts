@@ -66,6 +66,15 @@ interface GitResult {
   readonly truncated: boolean
 }
 
+type WorkspaceLocation = {
+  readonly path?: string
+  readonly defaultEnvironmentId?: string
+}
+
+type WorkspaceEnvironmentLookup = {
+  readonly environments?: { mainDirectory(id: string): string | undefined }
+}
+
 /** Workspace-scoped Git branch controller. */
 export class GitWorkspaceController extends Service {
   readonly typertRemote = Object.freeze({
@@ -622,6 +631,19 @@ export class GitWorkspaceController extends Service {
     throw new RemoteError('workspace/not-found', `workspace "${workspaceId}" not found`, { workspaceId })
   }
 
+  private workspaceDirectory(workspace: Workspace): string {
+    const { path, defaultEnvironmentId } = workspace as WorkspaceLocation
+    if (path) return path
+
+    // Newer hosts store the directory in the workspace's default environment.
+    const registry = this.ctx.workspaceRegistry as typeof this.ctx.workspaceRegistry & WorkspaceEnvironmentLookup
+    const directory = defaultEnvironmentId === undefined
+      ? undefined
+      : registry.environments?.mainDirectory(defaultEnvironmentId)
+    if (directory) return directory
+    throw new Error('The workspace has no Git working directory.')
+  }
+
   private async git(
     workspace: Workspace,
     args: readonly string[],
@@ -644,7 +666,7 @@ export class GitWorkspaceController extends Service {
     try {
       handle = this.ctx.subprocess.spawn({
         argv: [executable, ...args],
-        cwd: workspace.path,
+        cwd: this.workspaceDirectory(workspace),
         stdio: {
           stdin: 'ignore',
           stdout: { maxBytes: maxOutputBytes },
